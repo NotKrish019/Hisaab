@@ -18,7 +18,7 @@ class FakeReader:
         self.error = error
         self.received: list[bytes] = []
 
-    def read(self, data: bytes) -> dict:
+    def read(self, data: bytes, profiles=()) -> dict:
         self.received.append(data)
         if self.error:
             raise self.error

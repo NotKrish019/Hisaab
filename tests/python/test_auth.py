@@ -112,7 +112,7 @@ def test_google_certificates_are_cached():
 
 
 class FakeReader:
-    def read(self, data: bytes) -> dict:
+    def read(self, data: bytes, profiles=()) -> dict:
         return {"supplierName": "Glamour Cosmetics", "total": 1768.0}
 
 

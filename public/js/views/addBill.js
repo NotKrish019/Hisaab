@@ -3,6 +3,7 @@ import { el } from '../dom.js';
 import { cameraErrorMessage, inPageCameraSupported, startCamera } from '../camera.js';
 import { canvasToImage, MAX_DIMENSION, prepareImage } from '../image.js';
 import { applyItemMemory } from '../itemMemory.js';
+import { profilesForScan } from '../layoutLearning.js';
 import { supplierKey } from '../ledger.js';
 import { cycleText } from '../motion.js';
 import { getData } from '../store.js';
@@ -16,13 +17,27 @@ const SCAN_STEPS = [
   'Checking the GST and totals…',
 ];
 
+/**
+ * A GSTIN identifies the supplier exactly: if this shop already has them under a
+ * name of its own choosing ("Glamour" for "GLAMOUR COSMETICS DISTRIBUTORS PVT LTD"),
+ * use that name so the bill lands in the same khata.
+ */
+function useKnownSupplierName(bill) {
+  const gstin = String(bill.supplierGstin ?? '').toUpperCase();
+  const known = gstin && getData().suppliers.find((supplier) => supplier.gstin === gstin);
+  if (!known || known.name === bill.supplierName) return bill;
+  const note = `Supplier matched by GSTIN to “${known.name}” in your khata.`;
+  return { ...bill, supplierName: known.name, notes: [bill.notes, note].filter(Boolean).join(' ') };
+}
+
 export function renderAddBill(view, ctx) {
   const formContainer = el('div');
   const status = el('p', { class: 'status-line', 'aria-live': 'polite' });
   const frame = el('div', { class: 'scan-frame', hidden: true });
 
-  const onSaved = (record, persisted) => {
-    ctx.toast(persisted ? 'Bill saved to the khata.' : 'Bill saved for now, but this phone’s storage is full.');
+  const onSaved = (record, persisted, { learned = '' } = {}) => {
+    const saved = persisted ? 'Bill saved to the khata.' : 'Bill saved for now, but this phone’s storage is full.';
+    ctx.toast(learned ? `${saved} ${learned}` : saved);
     ctx.navigate(`#/supplier/${encodeURIComponent(supplierKey(record.supplierName))}`);
   };
   const showForm = (initial = {}) => {
@@ -53,7 +68,7 @@ export function renderAddBill(view, ctx) {
         ...['tl', 'tr', 'bl', 'br'].map((corner) => el('span', { class: `scan-corner ${corner}`, 'aria-hidden': 'true' })),
       );
       stopSteps = cycleText(status, SCAN_STEPS);
-      const scanned = await extractBill(image);
+      const scanned = useKnownSupplierName(await extractBill({ ...image, profiles: profilesForScan(getData().suppliers) }));
       stopSteps();
       // Snap OCR slips to item names this shop has already saved ("348" -> "34B").
       const { bill, corrections } = applyItemMemory(scanned, getData().bills);

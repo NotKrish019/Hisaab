@@ -7,10 +7,12 @@ printed Indian bills) and falls back to arithmetic reasoning when it does not.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from app.knowledge import classify_column
+from app.knowledge import classify_column, tokens
 from app.layout import Box, Row
+from app.profiles import SupplierProfile, match_profile
 from app.text_rules import find_date, find_gstin, find_mobile, is_number_text, numbers_in
 
 # --- Table header vocabulary -------------------------------------------------
@@ -72,6 +74,13 @@ class ParsedBill:
     roundOff: float = 0.0
     total: float | None = None
     taxIncluded: bool = False  # GST already inside the item amounts (MRP-based bills)
+    # The supplier's own account, printed in the footer of many bills (khata milan).
+    previousBalance: float | None = None  # "PREV.BAL": what they say was owed before this bill
+    outstanding: float | None = None  # "TOTAL O/S": what they say is owed including this bill
+    # The item table as read: header texts and each item's cell texts by column, so the
+    # phone can learn this supplier's layout from the shopkeeper's corrections.
+    layout: dict | None = None
+    learnedFrom: str = ""  # set when a learned supplier layout was used
     notes: list[str] = field(default_factory=list)
 
 
@@ -81,10 +90,12 @@ def classify_header(text: str) -> str | None:
     return "rate" if column == "net_rate" else column
 
 
-def _header_kinds(header: Row) -> list[str]:
-    """Each header label's column. When a bill has both a "Rate" and a net-rate column,
-    "Rate" is the MRP/list price and the net rate is what the shop pays."""
-    raw = [classify_column(box.text) or "ignore" for box in header.boxes]
+def _header_kinds(header: Row, overrides: dict[str, str] | None = None) -> list[str]:
+    """Each header label's column. A layout learned for this supplier wins over the
+    shared vocabulary. When a bill has both a "Rate" and a net-rate column, "Rate" is
+    the MRP/list price and the net rate is what the shop pays."""
+    overrides = overrides or {}
+    raw = [overrides.get(header_key(box.text)) or classify_column(box.text) or "ignore" for box in header.boxes]
     if "net_rate" in raw:
         list_price = "mrp" if "mrp" not in raw else "ignore"
         raw = ["rate" if kind == "net_rate" else (list_price if kind == "rate" else kind) for kind in raw]
@@ -104,29 +115,40 @@ def find_header(rows: list[Row]) -> int | None:
     return fallback
 
 
+def header_key(text: str) -> str:
+    """How a header is stored in a learned layout: "N.R." -> "n r"."""
+    return " ".join(tokens(text))
+
+
 @dataclass
 class Column:
     kind: str
     left: float
     right: float
+    header: str = ""
 
 
-def column_ranges(header: Row) -> list[Column]:
+def column_ranges(header: Row, overrides: dict[str, str] | None = None) -> list[Column]:
     """Splits the page width into columns at midpoints between header labels."""
-    labelled = list(zip(_header_kinds(header), header.boxes, strict=True))
+    labelled = list(zip(_header_kinds(header, overrides), header.boxes, strict=True))
     columns = []
     for i, (kind, box) in enumerate(labelled):
         left = -float("inf") if i == 0 else (labelled[i - 1][1].x1 + box.x0) / 2
         right = float("inf") if i == len(labelled) - 1 else (box.x1 + labelled[i + 1][1].x0) / 2
-        columns.append(Column(kind, left, right))
+        columns.append(Column(kind, left, right, box.text))
     return columns
 
 
-def _column_of(box: Box, columns: list[Column]) -> str:
-    for column in columns:
+def _column_index(box: Box, columns: list[Column]) -> int | None:
+    for index, column in enumerate(columns):
         if column.left <= box.cx < column.right:
-            return column.kind
-    return "ignore"
+            return index
+    return None
+
+
+def _column_of(box: Box, columns: list[Column]) -> str:
+    index = _column_index(box, columns)
+    return "ignore" if index is None else columns[index].kind
 
 
 def _first_number(texts: list[str]) -> float | None:
@@ -152,15 +174,24 @@ def _infer_qty_rate(numbers: list[float], amount: float) -> tuple[float | None, 
     return None, (numbers[-1] if numbers else None)
 
 
-def parse_items(rows: list[Row], columns: list[Column] | None) -> list[dict]:
+def parse_items(rows: list[Row], columns: list[Column] | None, layout_lines: list | None = None) -> list[dict]:
     """Reads item rows. With known columns each cell is placed by position;
-    without them, arithmetic (qty × rate = amount) decides which number is which."""
+    without them, arithmetic (qty × rate = amount) decides which number is which.
+    `layout_lines` collects each item's cell texts by column, for layout learning."""
     items: list[dict] = []
     previous_was_item = False
     for row in rows:
         extra: dict = {}
+        by_column: list[str] = []
         if columns:
-            cells = _row_cells(row, columns)
+            placed = _place_boxes(row, columns)
+            cells: dict[str, list[str]] = {}
+            texts_by_index: dict[int, list[str]] = {}
+            for index, box in placed:
+                cells.setdefault("ignore" if index is None else columns[index].kind, []).append(box.text)
+                if index is not None:
+                    texts_by_index.setdefault(index, []).append(box.text)
+            by_column = [" ".join(texts_by_index.get(i, []))[:40] for i in range(len(columns))]
             # Names are often left-aligned under a centred header, spilling into
             # the S.No column; any non-numeric text outside the value columns is name.
             name_parts = [
@@ -205,30 +236,32 @@ def parse_items(rows: list[Row], columns: list[Column] | None) -> list[dict]:
                 **extra,
             }
         )
+        if layout_lines is not None and by_column:
+            layout_lines.append(by_column)
         previous_was_item = True
     return items
 
 
-def _row_cells(row: Row, columns: list[Column]) -> dict[str, list[str]]:
-    """Places each box in its column.
+def _place_boxes(row: Row, columns: list[Column]) -> list[tuple[int | None, Box]]:
+    """The column index of each box in a row (None: outside every column).
 
     A number that lands in the description column belongs to a neighbouring
     column: quantities are often right-aligned hard against the description
     ("2 FYC KOREAN BLEACH"), so they sit past the midpoint between headers.
     """
     kinds = [column.kind for column in columns]
-    cells: dict[str, list[str]] = {}
     name_index = kinds.index("name") if "name" in kinds else None
     name_text = [b for b in row.boxes if _column_of(b, columns) == "name" and not _NUMERIC_LIKE.match(b.text)]
+    placed = []
     for box in row.boxes:
-        kind = _column_of(box, columns)
-        if kind == "name" and name_index is not None and is_number_text(box.text) and name_text:
+        index = _column_index(box, columns)
+        if index == name_index and name_index is not None and is_number_text(box.text) and name_text:
             before = box.cx < min(b.cx for b in name_text)
             neighbour = name_index - 1 if before else name_index + 1
             if 0 <= neighbour < len(kinds) and kinds[neighbour] in _NUMERIC_COLUMNS:
-                kind = kinds[neighbour]
-        cells.setdefault(kind, []).append(box.text)
-    return cells
+                index = neighbour
+        placed.append((index, box))
+    return placed
 
 
 def _whole(value: float) -> bool:
@@ -449,7 +482,9 @@ def parse_header(top_rows: list[Row], all_rows: list[Row], bill: ParsedBill) -> 
             break
 
 
-def parse_bill(rows: list[Row]) -> ParsedBill:
+def parse_bill(rows: list[Row], profiles: Sequence[SupplierProfile] = ()) -> ParsedBill:
+    """Reads a bill. `profiles` are bill layouts the shop has taught Hisaab, one per
+    supplier; the one matching this bill's GSTIN or name overrides the shared vocabulary."""
     bill = ParsedBill()
     if not rows:
         bill.notes.append("No text was found. Please retake the photo in better light.")
@@ -458,7 +493,12 @@ def parse_bill(rows: list[Row]) -> ParsedBill:
     header_index = find_header(rows)
     if header_index is not None:
         top_rows = rows[:header_index]
-        columns = column_ranges(rows[header_index])
+        parse_header(top_rows, rows, bill)  # first: the supplier decides which learned layout applies
+        profile = match_profile(profiles, bill.supplierGstin, bill.supplierName)
+        columns = column_ranges(rows[header_index], profile.columns if profile else None)
+        if profile and any(header_key(c.header) in profile.columns for c in columns):
+            bill.learnedFrom = profile.name
+            bill.notes.append(f"Read with the bill layout learned from your earlier {profile.name} bills.")
         body = rows[header_index + 1 :]
     else:
         # The header area ends at the first line shaped like an item: text plus 2+ amounts.
@@ -485,11 +525,54 @@ def parse_bill(rows: list[Row]) -> ParsedBill:
         ),
         len(body),
     )
-    bill.items = parse_items(body[:table_end], columns)
+    layout_lines: list[list[str]] = []
+    bill.items = parse_items(body[:table_end], columns, layout_lines)
+    if columns:
+        bill.layout = {
+            "headers": [column.header[:40] for column in columns],
+            "kinds": [column.kind for column in columns],
+            "lines": layout_lines[:60],
+        }
     parse_totals(body[table_end:], bill)
-    parse_header(top_rows, rows, bill)
+    parse_account(body[table_end:], bill)
+    if header_index is None:
+        parse_header(top_rows, rows, bill)
     reconcile_totals(bill)
     return bill
+
+
+# --- The supplier's own account (khata milan) --------------------------------
+_OUTSTANDING = re.compile(r"total\s*o\s*/\s*s|\bo\s*/\s*s\b|outstanding|closing\s*bal", re.I)
+
+
+def _labelled_amount(boxes: list[Box], index: int) -> float | None:
+    """The amount for the label at `index`: printed inside the label box ("TOTAL O/S.: 9387.00")
+    or in the next box ("PREV.BAL.: | 4,361.00")."""
+    inline = numbers_in(boxes[index].text)
+    if inline:
+        return inline[-1]
+    if index + 1 < len(boxes) and is_number_text(boxes[index + 1].text):
+        values = numbers_in(boxes[index + 1].text)
+        return values[0] if values else None
+    return None
+
+
+def parse_account(rows: list[Row], bill: ParsedBill) -> None:
+    """Reads the supplier's running account printed below the totals.
+
+    Marg ERP and similar print "PREV.BAL." (owed before this bill) and "TOTAL O/S"
+    (owed including it). Hisaab compares these with its own khata to catch a payment
+    the supplier has not credited, or a bill missing on either side.
+    """
+    for row in rows:
+        for index, box in enumerate(row.boxes):
+            if bill.previousBalance is None and _PREVIOUS.search(box.text):
+                bill.previousBalance = _labelled_amount(row.boxes, index)
+            elif bill.outstanding is None and _OUTSTANDING.search(box.text):
+                bill.outstanding = _labelled_amount(row.boxes, index)
+    figures = (bill.total, bill.previousBalance, bill.outstanding)
+    if None not in figures and not _near(bill.previousBalance + bill.total, bill.outstanding):
+        bill.notes.append("The supplier's previous balance plus this bill does not equal the outstanding they printed.")
 
 
 def _near(a: float, b: float) -> bool:

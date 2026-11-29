@@ -125,3 +125,13 @@ describe('MRP, discount % and GST-included bills', () => {
     assert.equal('taxIncluded' in normalizeBill({ taxIncluded: false }), false);
   });
 });
+
+describe('khata milan fields', () => {
+  it('keeps the supplier’s printed balance and the opening-balance flag, and drops junk', () => {
+    const bill = normalizeBill({ supplierName: 'Ravi', previousBalance: '4,361', outstanding: '9387.00', isOpening: true });
+    assert.deepEqual([bill.previousBalance, bill.outstanding, bill.isOpening], [4361, 9387, true]);
+    const plain = normalizeBill({ supplierName: 'Ravi', previousBalance: 'abc', isOpening: 'yes' });
+    assert.equal('previousBalance' in plain, false);
+    assert.equal('isOpening' in plain, false);
+  });
+});

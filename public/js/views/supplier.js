@@ -7,6 +7,7 @@ import { formatMobile, whatsappUrl } from '../contacts.js';
 import { deleteBill, deletePayment, getData, removeSupplierPhone, saveSupplier } from '../store.js';
 import { issueList } from './billForm.js';
 import { cheque, phoneField, rupeeNote, stamp, whatsappLink } from './components.js';
+import { khataMilanCard, layoutCard, priceWatchCard } from './audit.js';
 import { renderVoicePanel } from './voice.js';
 
 /* eslint-disable no-alert -- native confirm dialogs are accessible and need no extra code. */
@@ -53,8 +54,8 @@ function paymentHelper(ledger) {
   );
 }
 
-function billEntry(bill, allBills, ctx) {
-  const issues = runChecks(bill, allBills);
+function billEntry(bill, allBills, allPayments, ctx) {
+  const issues = runChecks(bill, allBills, allPayments);
   const flagged = issues.some((issue) => issue.severity !== 'info');
   return el(
     'details',
@@ -265,7 +266,7 @@ export function renderSupplier(view, key, ctx) {
   ];
   if (ledger.advance > 0) facts.unshift(['Advance', formatINR(ledger.advance)]);
 
-  const entries = [...ledger.bills].reverse().map((bill) => billEntry(bill, bills, ctx));
+  const entries = [...ledger.bills].reverse().map((bill) => billEntry(bill, bills, payments, ctx));
   const paymentRows = ledger.payments.map((payment) => paymentEntry(payment, ctx, ledger.phone));
   stagger(entries, 3);
   stagger(paymentRows, 3);
@@ -291,6 +292,7 @@ export function renderSupplier(view, key, ctx) {
     ),
     renderVoicePanel(ctx, { currentSupplierKey: ledger.key }),
     ...(ledger.balanceDue > 0 ? [paymentHelper(ledger)] : []), // native append would print "null"
+    ...[khataMilanCard(ledger.key, ctx), priceWatchCard(ledger.key), layoutCard(ledger.key, ctx)].filter(Boolean),
     contactPanel(ledger, ctx),
     el(
       'section',

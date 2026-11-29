@@ -12,6 +12,24 @@ service cloud.firestore {
       return value is string && value.size() <= max;
     }
 
+    function optionalGstin(data) {
+      return !('gstin' in data) || (data.gstin is string && data.gstin.matches('^[0-9]{2}[A-Z0-9]{13}$'));
+    }
+
+    // The bill layout learned from the shopkeeper's corrections: header -> column kind.
+    function optionalLayout(data) {
+      return !('layout' in data) || (
+        data.layout is map
+        && data.layout.keys().hasOnly(['columns'])
+        && data.layout.columns is map
+        && data.layout.columns.size() <= 20
+      );
+    }
+
+    function optionalMoney(data, key) {
+      return !(key in data) || money(data[key]);
+    }
+
     function money(value) {
       return (value is int || value is float) && value >= 0 && value <= 100000000;
     }
@@ -28,7 +46,9 @@ service cloud.firestore {
           && request.resource.data.supplierName.size() > 0
           && money(request.resource.data.total)
           && request.resource.data.items is list
-          && request.resource.data.items.size() <= 200;
+          && request.resource.data.items.size() <= 200
+          && optionalMoney(request.resource.data, 'previousBalance')
+          && optionalMoney(request.resource.data, 'outstanding');
       }
 
       match /payments/{paymentId} {
@@ -46,7 +66,9 @@ service cloud.firestore {
           && request.resource.data.key == supplierKey
           && smallText(request.resource.data.name, 120)
           && smallText(request.resource.data.phone, 15)
-          && smallText(request.resource.data.upi, 320);
+          && smallText(request.resource.data.upi, 320)
+          && optionalGstin(request.resource.data)
+          && optionalLayout(request.resource.data);
       }
       // Anything not matched above is refused (Firestore denies by default).
     }

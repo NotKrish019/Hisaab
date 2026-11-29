@@ -5,6 +5,7 @@
  * Every record passes through the shared validators before it is kept.
  */
 import { normalizeMobile, normalizeUpiId } from './contacts.js';
+import { cleanLayoutColumns } from './layoutLearning.js';
 import { supplierKey } from './ledger.js';
 import { cleanText, normalizeBill, normalizePayment, validateBill, validatePayment } from './validate.js';
 
@@ -45,17 +46,23 @@ function withMeta(record, original) {
   };
 }
 
-/** A supplier saved on its own (added by voice or with a WhatsApp number), or null. */
+const GSTIN = /^[0-9]{2}[A-Z0-9]{13}$/;
+
+/** A supplier record: WhatsApp number, UPI ID, GSTIN and the bill layout learned for them. */
 function normalizeSupplier(raw) {
   const source = raw && typeof raw === 'object' ? raw : {};
   const name = cleanText(source.name);
   const key = supplierKey(name);
   if (!key) return null;
+  const gstin = String(source.gstin ?? '').trim().toUpperCase();
+  const columns = cleanLayoutColumns(source.layout?.columns);
   return {
     key,
     name,
     phone: normalizeMobile(source.phone) ?? '',
     upi: normalizeUpiId(source.upi) ?? '',
+    ...(GSTIN.test(gstin) ? { gstin } : {}),
+    ...(Object.keys(columns).length ? { layout: { columns } } : {}),
     createdAt: typeof source.createdAt === 'string' ? source.createdAt.slice(0, 40) : new Date().toISOString(),
   };
 }
@@ -135,8 +142,8 @@ export function deletePayment(id) {
  * Adds a supplier, or updates a known one. A phone number is only replaced
  * when a valid new one is given, so "add supplier" never wipes a saved number.
  */
-export function saveSupplier({ name, phone, upi } = {}) {
-  const supplier = normalizeSupplier({ name, phone, upi });
+export function saveSupplier({ name, phone, upi, gstin, layout } = {}) {
+  const supplier = normalizeSupplier({ name, phone, upi, gstin, layout });
   if (!supplier) return { ok: false, errors: ['Supplier name is required.'] };
   if (phone && !supplier.phone) return { ok: false, errors: ['Enter a 10-digit Indian mobile number.'] };
   if (upi && !supplier.upi) return { ok: false, errors: ['Enter a UPI ID like name@okaxis.'] };
@@ -147,11 +154,29 @@ export function saveSupplier({ name, phone, upi } = {}) {
         name: supplier.name || existing.name,
         phone: supplier.phone || existing.phone,
         upi: supplier.upi || existing.upi || '',
+        ...(supplier.gstin || existing.gstin ? { gstin: supplier.gstin || existing.gstin } : {}),
+        ...mergedLayout(existing.layout, supplier.layout),
       }
     : supplier;
   state = { ...state, suppliers: [...state.suppliers.filter((item) => item.key !== supplier.key), record] };
   emit({ type: 'put', collection: 'suppliers', record });
   return { ok: true, record, created: !existing, persisted: persist() };
+}
+
+function mergedLayout(saved, learned) {
+  const columns = { ...(saved?.columns ?? {}), ...(learned?.columns ?? {}) };
+  return Object.keys(columns).length ? { layout: { columns } } : {};
+}
+
+/** Forgets the bill layout learned for a supplier. */
+export function forgetSupplierLayout(key) {
+  const record = state.suppliers.find((item) => item.key === key);
+  if (!record?.layout) return false;
+  const rest = { ...record };
+  delete rest.layout;
+  state = { ...state, suppliers: state.suppliers.map((item) => (item.key === key ? rest : item)) };
+  emit({ type: 'put', collection: 'suppliers', record: rest });
+  return persist();
 }
 
 /** Forgets a supplier's WhatsApp number. */

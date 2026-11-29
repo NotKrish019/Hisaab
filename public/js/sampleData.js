@@ -1,9 +1,14 @@
 /**
  * Demo data for a small cosmetics + hosiery shop. It shows every feature:
- * part payments, "paid till", a rate increase, an overcharged line and a
- * handwritten bill. Dates are relative to today so the demo always looks current.
+ * part payments, "paid till", a rate increase, an overcharged line, a
+ * handwritten bill, and for the Hisaab audit: a supplier whose printed balance
+ * leaves out a UPI payment (khata milan), items cheaper from another supplier,
+ * MRP-based margins and a learned bill layout. Dates are relative to today so
+ * the demo always looks current. All names and GSTINs are made up.
  */
 import { addDays } from './format.js';
+
+const RADHA_GSTIN = '07AAKFR4821C1ZE'; // made up, checksum-valid
 
 export function buildSampleData(today) {
   const day = (offset) => addDays(today, offset);
@@ -79,12 +84,33 @@ export function buildSampleData(today) {
       subtotal: 3250, discount: 0, tax: 0, roundOff: 0, total: 3250, confidence: 'medium',
       notes: 'Handwritten bill (kachcha bill). Please double-check the quantities.',
     },
+    {
+      supplierName: 'Radha Raman Traders', supplierGstin: RADHA_GSTIN, billNumber: 'RRT-0912', billDate: day(-25),
+      items: [{ name: 'Lakme Eyeconic Kajal', qty: 12, unit: 'pcs', rate: 146, amount: 1752, mrp: 199 }],
+      subtotal: 1752, discount: 0, tax: 267.25, taxIncluded: true, roundOff: 0, total: 1752, confidence: 'high', notes: '',
+    },
+    {
+      // Their "PREV.BAL" still counts the 1,752 that was paid by UPI: khata milan flags it.
+      supplierName: 'Radha Raman Traders', supplierGstin: RADHA_GSTIN, billNumber: 'RRT-0947', billDate: day(-9),
+      items: [
+        { name: 'FYC Korean Glass Bleach 270 gm', qty: 2, unit: 'pcs', rate: 274.45, amount: 548.9, mrp: 499, discountPct: 45 },
+        { name: 'Lakme Eyeconic Kajal', qty: 6, unit: 'pcs', rate: 146, amount: 876, mrp: 199 },
+        { name: 'Himalaya Lip Balm 10g', qty: 4, unit: 'pcs', rate: 82, amount: 328, mrp: 110 },
+      ],
+      subtotal: 1752.9, discount: 0, tax: 267.39, taxIncluded: true, roundOff: 0.1, total: 1753,
+      previousBalance: 1752, outstanding: 3505, confidence: 'high', notes: '',
+    },
   ].map((bill) => ({ ...bill, ...meta(bill.billDate) }));
 
   const payments = [
     { supplierName: 'Shree Balaji Hosiery', date: day(-10), amount: 9000, mode: 'upi', note: 'Weekly payment' },
     { supplierName: 'Glamour Cosmetics Distributors', date: day(-12), amount: 3000, mode: 'cash', note: '' },
+    { supplierName: 'Radha Raman Traders', date: day(-18), amount: 1752, mode: 'upi', note: 'UPI via PhonePe · Ref 433518200417' },
+    { supplierName: 'Radha Raman Traders', date: day(-4), amount: 1753, mode: 'cash', note: '' },
   ].map((payment) => ({ ...payment, ...meta(payment.date) }));
 
-  return { bills, payments };
+  // A bill layout Hisaab learned when an earlier Radha Raman bill was corrected.
+  const suppliers = [{ name: 'Radha Raman Traders', gstin: RADHA_GSTIN, layout: { columns: { 'n r': 'net_rate' } } }];
+
+  return { bills, payments, suppliers };
 }

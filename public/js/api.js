@@ -34,10 +34,11 @@ export async function fetchStatus(timeoutMs = 2500) {
 }
 
 /** Sends a bill photo to the server and returns the bill details the AI read. */
-export async function extractBill({ base64, mimeType }) {
+export async function extractBill({ base64, mimeType, profiles = [] }) {
   let response;
   try {
-    response = await postJson('/api/bills/extract', { imageBase64: base64, mimeType });
+    // Bill layouts this shop taught Hisaab, so the server can read those suppliers' bills right.
+    response = await postJson('/api/bills/extract', { imageBase64: base64, mimeType, supplierProfiles: profiles });
   } catch {
     throw new Error('No internet connection. You can enter the bill manually.');
   }

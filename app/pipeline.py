@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Sequence
 from statistics import fmean
 from urllib.parse import parse_qs, urlsplit
 
@@ -13,6 +14,7 @@ import numpy as np
 from app.layout import OcrLine, build_rows
 from app.ocr import OcrEngine
 from app.parser import parse_bill
+from app.profiles import SupplierProfile
 from app.verify import verify
 
 MAX_SIDE = 2000  # larger photos add time but not accuracy
@@ -112,9 +114,9 @@ class BillReader:
                 break
         return best
 
-    def read_image(self, image: np.ndarray) -> dict:
+    def read_image(self, image: np.ndarray, profiles: Sequence[SupplierProfile] = ()) -> dict:
         lines = self._read_upright(prepare_image(image))
-        bill = parse_bill(build_rows(lines))
+        bill = parse_bill(build_rows(lines), profiles)
         check = verify(bill, _mean_score(lines))
         return {
             "supplierName": bill.supplierName,
@@ -130,9 +132,13 @@ class BillReader:
             "roundOff": bill.roundOff,
             "total": bill.total,
             "taxIncluded": bill.taxIncluded,
+            "previousBalance": bill.previousBalance,
+            "outstanding": bill.outstanding,
+            "layout": bill.layout,
+            "learnedFrom": bill.learnedFrom,
             "confidence": check.confidence,
             "notes": " ".join(check.notes),
         }
 
-    def read(self, data: bytes) -> dict:
-        return self.read_image(decode_image(data))
+    def read(self, data: bytes, profiles: Sequence[SupplierProfile] = ()) -> dict:
+        return self.read_image(decode_image(data), profiles)

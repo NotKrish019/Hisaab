@@ -45,7 +45,8 @@ bottom:[^sample]
 * Item amounts already include GST, and "Sub Total" / "1st Discount" describe the MRP value
   before discount. See [GST included in the amounts](../rules/gst-included.md).
 * "PREV.BAL." and "TOTAL O/S" are the running account with the supplier, not this bill. Only
-  the grand total is this bill's amount.
+  the grand total is this bill's amount; the two account figures are read separately for
+  [khata milan](../rules/khata-milan.md).
 * Quantities are right-aligned against the description. See [quantity](../bill-columns/quantity.md).
 
 [^sample]: Sample Cosmetics Wholesale invoice (Marg ERP)

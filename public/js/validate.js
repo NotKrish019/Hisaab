@@ -91,6 +91,11 @@ function normalizeItem(raw) {
   };
 }
 
+function optionalAmount(field, value) {
+  const amount = cleanAmount(value);
+  return amount === null ? {} : { [field]: amount };
+}
+
 /** Turns any bill-like object (AI output, form data, backup) into a clean bill. */
 export function normalizeBill(raw) {
   const bill = raw && typeof raw === 'object' ? raw : {};
@@ -116,6 +121,11 @@ export function normalizeBill(raw) {
     total: cleanAmount(bill.total),
     // GST already inside the item amounts (MRP-based bills): it must not be added again.
     ...(bill.taxIncluded === true || bill.taxIncluded === 'true' ? { taxIncluded: true } : {}),
+    // The supplier's own account printed on the bill (PREV.BAL / TOTAL O/S), for khata milan.
+    ...optionalAmount('previousBalance', bill.previousBalance),
+    ...optionalAmount('outstanding', bill.outstanding),
+    // A balance from before the shop started using Hisaab.
+    ...(bill.isOpening === true ? { isOpening: true } : {}),
     confidence: CONFIDENCE_LEVELS.has(confidence) ? confidence : 'medium',
     notes: cleanText(bill.notes, LIMITS.textLong),
   };

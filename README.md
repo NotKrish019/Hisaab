@@ -11,6 +11,10 @@ They do it to answer three questions:
 
 **Hisaab answers all three from a phone photo of the bill**, and lets the shopkeeper pay and record payments by voice in Hindi, Hinglish or English.
 
+> **Hisaab doesn't just record your bills. It audits them.** It checks every bill's maths, cross-checks what the
+> supplier claims you owe against your own khata (*khata milan*), watches their prices, learns each supplier's bill
+> layout from your corrections, and tells you where money may be leaking.
+
 > Built from a real shop: a cosmetics and hosiery store where the owner pays each supplier a rounded
 > amount every week (bills of ₹5,691 + ₹2,479 + ₹1,768 get one ₹10,000 payment) and tracks "paid till" dates in a paper ledger.
 > Its real supplier bills (for example a Marg ERP invoice with MRP, discount % and net-rate columns) are what the scanner is tuned on.
@@ -24,6 +28,7 @@ from open-source models. Firebase is used only for Google sign-in and storing ea
 - [What it does](#what-it-does)
 - [Architecture](#architecture)
 - [How a bill is read](#how-a-bill-is-read)
+- [Hisaab audit: khata milan, price watch, learning](#hisaab-audit-khata-milan-price-watch-learning)
 - [Shop knowledge (Google's Open Knowledge Format)](#shop-knowledge-googles-open-knowledge-format)
 - [How voice works](#how-voice-works)
 - [How payments are settled](#how-payments-are-settled)
@@ -48,6 +53,9 @@ from open-source models. Firebase is used only for Google sign-in and storing ea
 | Paying is a separate chore from writing it down | **Pay by voice**: *"Radha Raman ko 2000 Paytm se bhejne hain"* opens the pay screen showing which bills it clears. **Cash** saves in one tap; **UPI** opens PhonePe, Google Pay, Paytm or the phone's UPI app chooser with the amount filled in. |
 | Supplier needs to know you paid | **One-tap WhatsApp note straight into the supplier's chat.** The number is picked from contacts (only the chosen contact is shared), typed, or read off the bill's letterhead. |
 | A new phone, or a lost one | **Sign in with Google.** The khata lives in the shopkeeper's own Firestore account, works offline in the shop and syncs when the network is back. |
+| The supplier's account and yours drift apart | **Khata milan**: many bills print the supplier's own figure ("PREV.BAL ₹4,361 · TOTAL O/S ₹9,387"). Hisaab compares it with your khata and explains a gap: *"Your ₹1,752 UPI payment on 11 Nov is probably not credited in their account."* |
+| Prices creep up unnoticed | **Price watch**: rate rises from the same supplier, the same item cheaper from another supplier, and your margin on MRP items. A home-screen card adds it up: *"₹2,188 worth checking this month"*. |
+| Every supplier's bill software is different | **Learns each supplier's bill layout**: fix a scanned bill once ("N.R." was the net rate) and their next bill is read right. The layout lives in the shop's own account. |
 | OCR slips on item names | **Learns the shop's catalogue**: scanned names snap to items already saved ("348" → "34B"), so accuracy improves with use. |
 
 ---
@@ -122,6 +130,54 @@ Example: a real Marg ERP invoice from one of the shop's suppliers (photographed 
 | | **Items ₹5,026.35 − round-off ₹0.35 = Grand total ₹5,026** (GST ₹766.76 included) | | | | |
 
 ---
+
+## Hisaab audit: khata milan, price watch, learning
+
+**Khata milan** compares the supplier's printed balance with your khata at the moment of that bill:
+
+```mermaid
+flowchart TD
+    B["Scanned bill shows<br/>PREV.BAL (or TOTAL O/S − this bill)"] --> Q{"Any earlier bills or<br/>payments in Hisaab?"}
+    Q -- no --> O["History from before Hisaab<br/>→ offer it as the opening balance"]
+    Q -- yes --> C["Your khata before the bill =<br/>earlier bills − payments up to that date"]
+    C --> D{"Their figure − yours"}
+    D -- "within ₹1" --> M["✓ Matches"]
+    D -- "they say more" --> H["Find a payment of exactly that amount<br/>→ 'probably not credited'"]
+    D -- "they say less" --> L["Find a bill of exactly that amount<br/>→ 'missing on their side, or entered twice here'"]
+```
+
+**Price watch** looks at the last 90 days: the latest rate against the previous one from the same supplier, each
+item's latest rate against the cheapest other supplier, and the margin `(MRP − net rate) ÷ MRP` (only on bills where
+both include GST, so they compare fairly). **Money found** adds up the last 30 days: overcharged lines, rate rises,
+possible savings and balance gaps. It is shown as "worth checking", never as certain loss, and nothing in the khata is
+changed automatically.
+
+**Learning each supplier's layout** closes the loop between the shopkeeper's corrections and the parser:
+
+```mermaid
+sequenceDiagram
+    actor S as Shopkeeper
+    participant P as Phone (Hisaab)
+    participant A as Our server (parser)
+
+    P->>A: Bill photo
+    A-->>P: Items + the table as read<br/>(headers, kinds, cells per column)
+    Note over P: "N.R." column unknown → the MRP was taken as the rate
+    S->>P: Fixes the rates, saves
+    P->>P: Which printed column holds the saved rates? → "N.R." = net rate<br/>stored with the supplier (their GSTIN) in the shop's own account
+    P->>A: Next bill from them + the learned layouts
+    A->>A: Match by GSTIN or name → apply "N.R." = net rate
+    A-->>P: Rates read right, "read with the layout learned from your earlier bills"
+```
+
+A column is learned only when it explains at least 80% of the saved lines, never from a one-line bill, and never when
+it fits two fields equally. The server validates every layout it receives and stores none. All three features are
+written up as concepts in the knowledge bundle ([khata milan](knowledge/rules/khata-milan.md),
+[price watch](knowledge/rules/price-watch.md), [layout learning](knowledge/rules/layout-learning.md)).
+
+**Try it:** tap *Try a sample shop*. The home card shows ₹2,188 worth checking, Radha Raman Traders' latest bill
+leaves out a ₹1,752 UPI payment, Glamour's kajal is ₹9 dearer than Radha Raman's, and Radha Raman's page shows the bill
+layout Hisaab learned for them.
 
 ## Shop knowledge (Google's Open Knowledge Format)
 
@@ -357,8 +413,8 @@ flowchart LR
 ## Testing
 
 ```bash
-python -m pytest --cov            # 273 tests, 93% coverage (incl. a real-OCR end-to-end test)
-npm install && npm test           # 201 tests: ledger, checks, validation, storage, sync hooks, voice commands
+python -m pytest --cov            # 305 tests, 93% coverage (incl. a real-OCR end-to-end test)
+npm install && npm test           # 227 tests: ledger, checks, audit, layout learning, storage, sync, voice
 ruff check . && npx eslint .      # lint (both clean)
 ```
 
@@ -368,6 +424,7 @@ What is covered:
 - **Server**: auth (tokens signed with a throwaway key: valid, expired, other project, tampered), upload validation, rate limits, security headers.
 - **Phone side**: voice-command understanding in Hindi/Hinglish/English, storage, per-account copies and sync hooks.
 - **Knowledge bundle**: OKF v0.3 conformance, every column alias, every voice example row.
+- **Audit and learning**: every khata-milan outcome, price rises / cheaper suppliers / margins, money found on the sample shop, and a bill read wrong without a learned layout and right with it.
 
 ---
 
@@ -380,12 +437,14 @@ public/              Mobile-first PWA (vanilla JS, no framework, no build step)
   js/cloud.js        Two-way sync: users/{uid}/bills|payments|suppliers, offline queue, live updates
   js/store.js        Instant local copy per account; every record validated
   js/ledger.js       Oldest-first payment settlement, paid-till, weekly suggestion (integer paise)
-  js/checks.js       Overcharge / duplicate / rate-change checks
+  js/checks.js       Overcharge / duplicate / rate-change / supplier-balance checks
+  js/audit.js        Khata milan, price watch, money found
+  js/layoutLearning.js  Learns each supplier's bill layout from corrections
   js/intent.js       Hindi/Hinglish/English command understanding
   js/assistant.js    Answers and payment previews in the language asked
   js/camera.js       In-app camera (no hand-off to the camera app on low-memory phones)
   js/contacts.js     Contact picker, WhatsApp and UPI links
-  js/views/          Screens: login, home, add bill, bill form, supplier, pay, voice
+  js/views/          Screens: login, home, audit, add bill, bill form, supplier, pay, voice
 app/                 Python FastAPI server (stateless)
   main.py            Routes, security middleware
   auth.py            Firebase ID token verification
@@ -394,6 +453,7 @@ app/                 Python FastAPI server (stateless)
   layout.py          Deskew + row reconstruction
   parser.py          Bill fields, item columns, totals
   knowledge.py       Reads the OKF knowledge bundle (column vocabulary)
+  profiles.py        Validates and matches learned supplier layouts sent with a scan
   verify.py          Arithmetic self-check → confidence + notes
   voice.py           Whisper speech-to-text with supplier-aware prompting
   security.py        Upload validation, rate limiting, security headers

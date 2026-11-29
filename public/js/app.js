@@ -5,6 +5,7 @@ import { idToken, initFirebase, signOutEverywhereOnThisPhone, watchUser } from '
 import { riseWords, transition } from './motion.js';
 import { forgetAccount, getPendingUpi, loadStore } from './store.js';
 import { renderAddBill } from './views/addBill.js';
+import { renderAudit } from './views/audit.js';
 import { renderHome } from './views/home.js';
 import { renderLogin } from './views/login.js';
 import { renderPayment } from './views/payment.js';
@@ -16,6 +17,7 @@ const TOAST_MS = 3500;
 const routes = [
   { pattern: /^\/?$/, tab: 'home', depth: 0, title: 'Suppliers', render: (view, ctx) => renderHome(view, ctx) },
   { pattern: /^\/add$/, tab: 'add', depth: 1, title: 'Add a bill', render: (view, ctx) => renderAddBill(view, ctx) },
+  { pattern: /^\/audit$/, tab: 'home', depth: 1, title: 'Hisaab audit', render: (view, ctx) => renderAudit(view, ctx) },
   {
     pattern: /^\/pay$/,
     tab: 'pay',

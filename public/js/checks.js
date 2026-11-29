@@ -4,6 +4,7 @@
  * Severity is one of: 'danger' (likely money lost), 'warning', 'info'.
  */
 import { formatDate, formatINR } from './format.js';
+import { checkSupplierBalance } from './audit.js';
 import { supplierKey, toPaise } from './ledger.js';
 
 /** Allow ₹1 of slack for rounding on printed bills. */
@@ -139,9 +140,10 @@ export function checkRateChanges(bill, existingBills) {
 }
 
 /** Runs every check and returns issues ordered from most to least serious. */
-export function runChecks(bill, existingBills = []) {
+export function runChecks(bill, existingBills = [], payments = []) {
   return [
     ...checkDuplicates(bill, existingBills),
+    ...checkSupplierBalance(bill, existingBills, payments),
     ...checkArithmetic(bill),
     ...checkRateChanges(bill, existingBills),
   ].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);

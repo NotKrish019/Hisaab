@@ -2227,3 +2227,80 @@ body.signed-out .app-header {
   text-align: center;
   padding-top: 30vh;
 }
+
+/* ---------- Hisaab audit: money found, khata milan, price watch ---------- */
+.money-found {
+  display: grid;
+  gap: 4px;
+  margin: 14px 0;
+  padding: 16px 18px;
+  border-radius: var(--radius);
+  border: 1px solid rgb(217 174 85 / 0.45);
+  background: linear-gradient(135deg, rgb(217 174 85 / 0.16), rgb(217 174 85 / 0.04)), var(--ink-1);
+  color: var(--cream);
+  text-decoration: none;
+}
+.money-found:hover {
+  border-color: var(--gold);
+}
+.money-found:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.money-found-amount {
+  font: 700 1.45rem/1.2 var(--serif);
+  color: var(--gold-light);
+}
+.milan-list,
+.watch-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+.milan-row {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-left: 4px solid var(--info-ink);
+  border-radius: 10px;
+  background: rgb(156 195 245 / 0.08);
+}
+.milan-row p {
+  margin: 0;
+}
+.milan-row.tone-ok { border-color: var(--ok-ink); background: rgb(127 214 165 / 0.08); }
+.milan-row.tone-danger { border-color: var(--danger-ink); background: rgb(255 149 140 / 0.1); }
+.milan-row.tone-warning { border-color: var(--warn-ink); background: rgb(243 197 107 / 0.1); }
+.milan-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.milan-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: 1px solid currentColor;
+}
+.milan-badge.tone-ok { color: var(--ok-ink); }
+.milan-badge.tone-danger { color: var(--danger-ink); }
+.milan-badge.tone-warning { color: var(--warn-ink); }
+.milan-badge.tone-info { color: var(--info-ink); }
+.milan-row .button {
+  justify-self: start;
+}
+.watch-block h3 {
+  margin: 4px 0 8px;
+  font-size: 1rem;
+}
+.watch-list li {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--ink-2);
+  line-height: 1.45;
+}

@@ -6,7 +6,13 @@
 * [GST included in the amounts](gst-included.md) - MRP-based bills where GST must not be added again
 * [GSTIN checksum](gstin-checksum.md) - verify and repair a supplier's GST number
 * [Photo orientation](photo-orientation.md) - turn sideways or upside-down photos upright
+* [Learning a supplier's bill layout](layout-learning.md) - remember which printed column holds what, from the shopkeeper's corrections
 
 # Money
 
 * [Oldest bill first](oldest-bill-first.md) - how a payment settles a supplier's bills
+
+# Auditing the supplier
+
+* [Khata milan](khata-milan.md) - compare the supplier's printed balance with your khata and explain a gap
+* [Price watch](price-watch.md) - rate rises, cheaper suppliers and margins

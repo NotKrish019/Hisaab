@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import os
+from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Protocol
@@ -20,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.auth import AuthError, FirebaseTokenVerifier
 from app.pipeline import ImageDecodeError
+from app.profiles import SupplierProfile, clean_profiles
 from app.security import HSTS, SECURITY_HEADERS, RateLimiter, UploadError, client_id, validate_image_payload
 from app.settings import Settings
 from app.voice import AudioDecodeError, VoiceRequest, validate_voice_payload
@@ -30,7 +32,7 @@ logger = logging.getLogger("hisaab")
 
 
 class BillReaderLike(Protocol):
-    def read(self, data: bytes) -> dict: ...
+    def read(self, data: bytes, profiles: Sequence[SupplierProfile] = ()) -> dict: ...
 
 
 class VoiceLike(Protocol):
@@ -141,12 +143,14 @@ def create_app(
         try:
             payload = await _read_json(request, settings.max_body_bytes)
             image = validate_image_payload(payload, settings.max_image_bytes)
+            # Bill layouts this shop taught Hisaab (see app/profiles.py); validated, never stored.
+            profiles = clean_profiles(payload.get("supplierProfiles") if isinstance(payload, dict) else None)
         except UploadError as error:
             return _error(error.status, error.message)
 
         try:
             async with scan_slots:  # OCR is CPU-heavy; cap parallel scans per instance
-                bill = await run_in_threadpool(app.state.reader.read, image)
+                bill = await run_in_threadpool(app.state.reader.read, image, profiles)
         except ImageDecodeError:
             return _error(400, "The file could not be opened as an image.")
         except Exception:

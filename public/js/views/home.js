@@ -5,6 +5,7 @@ import { initials, morphName, noteColour, stagger } from '../motion.js';
 import { buildSampleData } from '../sampleData.js';
 import { clearData, getData, parseData, replaceData } from '../store.js';
 import { rupeeNote } from './components.js';
+import { moneyFoundCard } from './audit.js';
 import { renderVoicePanel } from './voice.js';
 
 /* eslint-disable no-alert -- native confirm dialogs are accessible and need no extra code. */
@@ -126,6 +127,7 @@ export function renderHome(view, ctx) {
         amount: totalDue,
         footer: `${withDues} supplier${withDues === 1 ? '' : 's'} waiting · ${thisWeek.length} bills this week (${formatINR(thisWeek.reduce((s, b) => s + b.total, 0))})`,
       }),
+      ...[moneyFoundCard()].filter(Boolean), // native append would print "null"
       renderVoicePanel(ctx),
       el(
         'section',
@@ -153,8 +155,8 @@ export function renderHome(view, ctx) {
     el(
       'section',
       { class: 'panel stack', 'aria-labelledby': 'data-heading' },
-      el('h2', { id: 'data-heading', class: 'small-caps' }, 'Your data stays on this phone'),
-      el('p', { class: 'muted small' }, 'Only bill photos and voice clips go to our own server to be read, and they are never stored. Keep a backup now and then.'),
+      el('h2', { id: 'data-heading', class: 'small-caps' }, 'Your khata is yours'),
+      el('p', { class: 'muted small' }, 'Bills and payments are kept on this phone and, when you sign in, in your own account. Bill photos and voice clips go to our own server only to be read, and are never stored.'),
       el(
         'div',
         { class: 'row' },

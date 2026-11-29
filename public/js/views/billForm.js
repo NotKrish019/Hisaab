@@ -2,6 +2,7 @@ import { runChecks } from '../checks.js';
 import { formatMobile, normalizeUpiId } from '../contacts.js';
 import { debounce, el, field, uid } from '../dom.js';
 import { formatINR, todayISO } from '../format.js';
+import { describeChanges, learnLayout } from '../layoutLearning.js';
 import { buildLedgers } from '../ledger.js';
 import { addBill, getData, saveSupplier, supplierPhone } from '../store.js';
 import { phoneField } from './components.js';
@@ -88,6 +89,9 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
   const taxIncluded = el('input', { type: 'checkbox', checked: Boolean(bill.taxIncluded) });
   const mrpPricing = bill.items.some((item) => item.mrp !== undefined || item.discountPct !== undefined);
   const roundOff = numberInput(bill.roundOff || '', { min: null });
+  // The supplier's own account printed on the bill ("PREV.BAL", "TOTAL O/S"), for khata milan.
+  const previousBalance = numberInput(bill.previousBalance ?? '');
+  const outstanding = numberInput(bill.outstanding ?? '');
   const total = numberInput(bill.total, { required: true });
   const notes = el('textarea', { rows: '2', maxlength: '500' }, bill.notes);
 
@@ -114,6 +118,8 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
       taxIncluded: taxIncluded.checked,
       roundOff: roundOff.value,
       total: total.value,
+      previousBalance: previousBalance.value,
+      outstanding: outstanding.value,
       confidence: bill.confidence,
       notes: notes.value,
     });
@@ -124,7 +130,7 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
     itemsSum.textContent = priced.length
       ? `Items add up to ${formatINR(priced.reduce((sum, item) => sum + item.amount, 0))}`
       : '';
-    checksContainer.replaceChildren(issueList(runChecks(current, getData().bills)));
+    checksContainer.replaceChildren(issueList(runChecks(current, getData().bills, getData().payments)));
   };
   const refreshSoon = debounce(refresh, 300);
 
@@ -177,7 +183,7 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
           errorBox.focus();
           return;
         }
-        const issues = runChecks(current, getData().bills);
+        const issues = runChecks(current, getData().bills, getData().payments);
         if (issues.some((issue) => issue.type === 'duplicate')) {
           // eslint-disable-next-line no-alert -- native confirm is keyboard and screen-reader friendly.
           if (!window.confirm('This bill looks like a duplicate. Save it anyway?')) return;
@@ -194,8 +200,20 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
           errorBox.focus();
           return;
         }
-        if (number || scannedUpi) saveSupplier({ name: result.record.supplierName, phone: number, upi: scannedUpi });
-        onSaved(result.record, result.persisted);
+        // Where the shopkeeper corrected the scan, learn which printed column holds what.
+        const learned = initial.layout ? learnLayout(initial.layout, result.record.items) : null;
+        if (number || scannedUpi || bill.supplierGstin || learned) {
+          saveSupplier({
+            name: result.record.supplierName,
+            phone: number,
+            upi: scannedUpi,
+            gstin: bill.supplierGstin,
+            layout: learned ? { columns: learned.columns } : undefined,
+          });
+        }
+        onSaved(result.record, result.persisted, {
+          learned: learned ? `Hisaab learned the bill layout of ${result.record.supplierName}: ${describeChanges(learned.changes)}.` : '',
+        });
       },
     },
     aiNote,
@@ -230,6 +248,18 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
       ),
       field({ label: 'Bill total (₹)', control: total, hint: 'The final amount payable on this bill' }),
       field({ label: 'Notes', control: notes }),
+    ),
+    el(
+      'fieldset',
+      { class: 'stack' },
+      el('legend', {}, 'Supplier’s account on this bill (optional)'),
+      el('p', { class: 'muted small' }, 'Many bills print what the supplier says you owe. Hisaab checks it against your khata (khata milan).'),
+      el(
+        'div',
+        { class: 'grid-2' },
+        field({ label: 'Previous balance (₹)', control: previousBalance, hint: 'Printed as PREV.BAL or Old balance' }),
+        field({ label: 'Total outstanding (₹)', control: outstanding, hint: 'Printed as TOTAL O/S or Closing balance' }),
+      ),
     ),
     el('section', { class: 'card', 'aria-labelledby': 'check-heading' }, el('h2', { id: 'check-heading' }, 'Bill check'), checksContainer),
     errorBox,

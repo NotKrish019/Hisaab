@@ -91,6 +91,10 @@ def test_bill_reader_returns_the_app_json_shape():
         "roundOff",
         "total",
         "taxIncluded",
+        "previousBalance",
+        "outstanding",
+        "layout",
+        "learnedFrom",
         "confidence",
         "notes",
     }
