@@ -6,6 +6,7 @@
 * [GST included in the amounts](gst-included.md) - MRP-based bills where GST must not be added again
 * [GSTIN checksum](gstin-checksum.md) - verify and repair a supplier's GST number
 * [Photo orientation](photo-orientation.md) - turn sideways or upside-down photos upright
+* [Reading real bill photos](reading-real-photos.md) - folds, two-line headers, split rows, the letterhead vs the buyer's block
 * [Learning a supplier's bill layout](layout-learning.md) - remember which printed column holds what, from the shopkeeper's corrections
 
 # Money

@@ -2,9 +2,9 @@ import { runChecks } from '../checks.js';
 import { formatMobile, normalizeUpiId } from '../contacts.js';
 import { debounce, el, field, uid } from '../dom.js';
 import { formatINR, todayISO } from '../format.js';
-import { describeChanges, learnLayout } from '../layoutLearning.js';
+import { describeChanges, learnFormat, learnLayout } from '../layoutLearning.js';
 import { buildLedgers } from '../ledger.js';
-import { addBill, getData, saveSupplier, supplierPhone } from '../store.js';
+import { addBill, findSupplier, getData, saveSupplier, supplierPhone } from '../store.js';
 import { phoneField } from './components.js';
 import { normalizeBill, validateBill } from '../validate.js';
 
@@ -200,8 +200,11 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
           errorBox.focus();
           return;
         }
-        // Where the shopkeeper corrected the scan, learn which printed column holds what.
-        const learned = initial.layout ? learnLayout(initial.layout, result.record.items) : null;
+        // A new supplier's bill format is saved from their first bill; for a known supplier,
+        // the shopkeeper's corrections teach which printed column holds what.
+        const knownFormat = Object.keys(findSupplier(result.record.supplierName)?.layout?.columns ?? {}).length > 0;
+        const format = initial.layout && !knownFormat ? learnFormat(initial.layout, result.record.items) : null;
+        const learned = format ?? (initial.layout && knownFormat ? learnLayout(initial.layout, result.record.items) : null);
         if (number || scannedUpi || bill.supplierGstin || learned) {
           saveSupplier({
             name: result.record.supplierName,
@@ -212,7 +215,11 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
           });
         }
         onSaved(result.record, result.persisted, {
-          learned: learned ? `Hisaab learned the bill layout of ${result.record.supplierName}: ${describeChanges(learned.changes)}.` : '',
+          learned: format
+            ? `Saved the bill format of ${result.record.supplierName} (${format.total} columns): their next bill will be read with it.`
+            : learned
+              ? `Hisaab learned the bill layout of ${result.record.supplierName}: ${describeChanges(learned.changes)}.`
+              : '',
         });
       },
     },

@@ -41,17 +41,21 @@ const sameKind = (a, b) => a === b || (a === 'rate' && b === 'net_rate') || (a =
  * { columns: { headerKey: kind }, changes: [{ header, kind }] }, where `columns`
  * holds only the headers the parser got wrong, or null when nothing was learned.
  */
-export function learnLayout(layout, savedItems) {
-  const headers = Array.isArray(layout?.headers) ? layout.headers : [];
-  const kinds = Array.isArray(layout?.kinds) ? layout.kinds : [];
-  const lines = Array.isArray(layout?.lines) ? layout.lines : [];
-  const items = Array.isArray(savedItems) ? savedItems : [];
-  if (!headers.length || lines.length < MIN_LINES || lines.length !== items.length) return null;
+function readLayout(layout, savedItems) {
+  return {
+    headers: Array.isArray(layout?.headers) ? layout.headers : [],
+    kinds: Array.isArray(layout?.kinds) ? layout.kinds : [],
+    lines: Array.isArray(layout?.lines) ? layout.lines : [],
+    items: Array.isArray(savedItems) ? savedItems : [],
+  };
+}
 
-  const learned = headers.map((header, column) => {
+/** For each printed column, the field its numbers match on the saved items, or null. */
+function columnEvidence({ headers, kinds, lines, items }, minLines) {
+  return headers.map((header, column) => {
     if (kinds[column] === 'name' || kinds[column] === 'unit') return null;
     const values = lines.map((cells) => cellNumber(cells?.[column]));
-    if (values.filter((v) => v !== null).length < MIN_LINES) return null;
+    if (values.filter((v) => v !== null).length < minLines) return null;
     const scores = Object.keys(FIELD_TO_KIND).map((field) => {
       const hits = values.filter((v, i) => v !== null && typeof items[i][field] === 'number' && close(v, items[i][field])).length;
       return { field, share: hits / lines.length };
@@ -61,6 +65,18 @@ export function learnLayout(layout, savedItems) {
     if (!best.length || (best[1] && best[1].share === best[0].share)) return null;
     return FIELD_TO_KIND[best[0].field];
   });
+}
+
+/**
+ * Corrections for a supplier Hisaab already knows: compares the scanned layout with
+ * the saved items. Returns { columns: { headerKey: kind }, changes: [{ header, kind }] },
+ * where `columns` holds only the headers the parser got wrong, or null.
+ */
+export function learnLayout(layout, savedItems) {
+  const table = readLayout(layout, savedItems);
+  const { headers, kinds, lines, items } = table;
+  if (!headers.length || lines.length < MIN_LINES || lines.length !== items.length) return null;
+  const learned = columnEvidence(table, MIN_LINES);
 
   const columns = {};
   const changes = [];
@@ -82,6 +98,36 @@ export function learnLayout(layout, savedItems) {
     }
   });
   return changes.length ? { columns, changes } : null;
+}
+
+/**
+ * The whole bill format of a NEW supplier, saved from their first bill: every printed
+ * header with the column it is. Columns whose numbers match the saved items are
+ * confirmed by them; the rest keep what the parser read. Nothing is saved unless at
+ * least one column is confirmed. Returns { columns, confirmed, total } or null.
+ */
+export function learnFormat(layout, savedItems) {
+  const table = readLayout(layout, savedItems);
+  const { headers, kinds, lines, items } = table;
+  if (!headers.length || !lines.length || lines.length !== items.length) return null;
+  // With one line a match can be a coincidence (serial no. 1 = qty 1), so a single-line bill
+  // may only confirm what the parser read, never change it.
+  const learned = columnEvidence(table, 1).map((kind, column) =>
+    lines.length >= MIN_LINES || sameKind(kind, kinds[column]) ? kind : null,
+  );
+  const columns = {};
+  let confirmed = 0;
+  headers.forEach((header, column) => {
+    const key = headerKey(header);
+    if (!key || key in columns || Object.keys(columns).length >= MAX_COLUMNS) return;
+    let kind = learned[column] ?? kinds[column];
+    // A column the parser called qty or amount whose job another column now does is not that.
+    if (!learned[column] && learned.some((other, i) => i !== column && other && sameKind(other, kind))) kind = 'ignore';
+    if (!KINDS.has(kind)) return;
+    if (learned[column]) confirmed += 1;
+    columns[key] = kind;
+  });
+  return confirmed ? { columns, confirmed, total: Object.keys(columns).length } : null;
 }
 
 /** Keeps only valid header → kind pairs (stored layouts come back from the cloud too). */

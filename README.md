@@ -55,7 +55,7 @@ from open-source models. Firebase is used only for Google sign-in and storing ea
 | A new phone, or a lost one | **Sign in with Google.** The khata lives in the shopkeeper's own Firestore account, works offline in the shop and syncs when the network is back. |
 | The supplier's account and yours drift apart | **Khata milan**: many bills print the supplier's own figure ("PREV.BAL ₹4,361 · TOTAL O/S ₹9,387"). Hisaab compares it with your khata and explains a gap: *"Your ₹1,752 UPI payment on 11 Nov is probably not credited in their account."* |
 | Prices creep up unnoticed | **Price watch**: rate rises from the same supplier, the same item cheaper from another supplier, and your margin on MRP items. A home-screen card adds it up: *"₹2,188 worth checking this month"*. |
-| Every supplier's bill software is different | **Learns each supplier's bill layout**: fix a scanned bill once ("N.R." was the net rate) and their next bill is read right. The layout lives in the shop's own account. |
+| Every supplier's bill software is different | **Saves each new supplier's bill format automatically** from their first bill, and **learns from corrections** ("N.R." was the net rate), so their next bill is read right, even when none of its headings are in the shared vocabulary. The format lives in the shop's own account. |
 | OCR slips on item names | **Learns the shop's catalogue**: scanned names snap to items already saved ("348" → "34B"), so accuracy improves with use. |
 
 ---
@@ -362,7 +362,22 @@ erDiagram
 
 ## Measured accuracy
 
-**Bill scanning**: 60 synthetic phone photos across 4 Indian bill layouts (tilt, perspective, shadow, blur, JPEG noise):
+**Real supplier bills from the shop** (5 photos: Marg ERP ×2, Tally, a dot-matrix retail invoice and one more; folded,
+sideways, with other bills at the edge of the photo). Answers were checked by hand; the photos stay private.
+
+| | Before tuning on real bills | Now |
+|---|---|---|
+| Supplier name | 20% | **100%** |
+| Bill number | 60% | **100%** |
+| Total, subtotal, GST, round-off | 40–80% | **100%** |
+| Item lines (precision / recall) | 22% / 23% | **100% / 100%** |
+| Bills read perfectly | 20% | **80%** (the miss: a GSTIN and phone printed on a sharp fold the OCR cannot see) |
+
+What changed is written up in the knowledge bundle: [reading real bill photos](knowledge/rules/reading-real-photos.md),
+[Tally](knowledge/billing-software/tally.md) and [dot-matrix invoices](knowledge/billing-software/dot-matrix-invoice.md).
+Each format is also rebuilt with made-up names in [`tests/python/test_real_formats.py`](tests/python/test_real_formats.py).
+
+**Bill scanning, synthetic**: 60 synthetic phone photos across 4 Indian bill layouts (tilt, perspective, shadow, blur, JPEG noise):
 
 | Field | Accuracy |
 |---|---|
@@ -413,8 +428,8 @@ flowchart LR
 ## Testing
 
 ```bash
-python -m pytest --cov            # 305 tests, 93% coverage (incl. a real-OCR end-to-end test)
-npm install && npm test           # 227 tests: ledger, checks, audit, layout learning, storage, sync, voice
+python -m pytest --cov            # 322 tests, 95% coverage (incl. a real-OCR end-to-end test)
+npm install && npm test           # 233 tests: ledger, checks, audit, layout learning, storage, sync, voice
 ruff check . && npx eslint .      # lint (both clean)
 ```
 

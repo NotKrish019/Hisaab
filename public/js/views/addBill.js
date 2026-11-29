@@ -5,6 +5,7 @@ import { canvasToImage, MAX_DIMENSION, prepareImage } from '../image.js';
 import { applyItemMemory } from '../itemMemory.js';
 import { profilesForScan } from '../layoutLearning.js';
 import { supplierKey } from '../ledger.js';
+import { matchKnownSupplier } from '../supplierMatch.js';
 import { cycleText } from '../motion.js';
 import { getData } from '../store.js';
 import { renderBillForm } from './billForm.js';
@@ -16,19 +17,6 @@ const SCAN_STEPS = [
   'Matching amounts to items…',
   'Checking the GST and totals…',
 ];
-
-/**
- * A GSTIN identifies the supplier exactly: if this shop already has them under a
- * name of its own choosing ("Glamour" for "GLAMOUR COSMETICS DISTRIBUTORS PVT LTD"),
- * use that name so the bill lands in the same khata.
- */
-function useKnownSupplierName(bill) {
-  const gstin = String(bill.supplierGstin ?? '').toUpperCase();
-  const known = gstin && getData().suppliers.find((supplier) => supplier.gstin === gstin);
-  if (!known || known.name === bill.supplierName) return bill;
-  const note = `Supplier matched by GSTIN to “${known.name}” in your khata.`;
-  return { ...bill, supplierName: known.name, notes: [bill.notes, note].filter(Boolean).join(' ') };
-}
 
 export function renderAddBill(view, ctx) {
   const formContainer = el('div');
@@ -68,7 +56,7 @@ export function renderAddBill(view, ctx) {
         ...['tl', 'tr', 'bl', 'br'].map((corner) => el('span', { class: `scan-corner ${corner}`, 'aria-hidden': 'true' })),
       );
       stopSteps = cycleText(status, SCAN_STEPS);
-      const scanned = useKnownSupplierName(await extractBill({ ...image, profiles: profilesForScan(getData().suppliers) }));
+      const scanned = matchKnownSupplier(await extractBill({ ...image, profiles: profilesForScan(getData().suppliers) }), getData().suppliers);
       stopSteps();
       // Snap OCR slips to item names this shop has already saved ("348" -> "34B").
       const { bill, corrections } = applyItemMemory(scanned, getData().bills);

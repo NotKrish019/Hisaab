@@ -5,7 +5,7 @@ description: What the shop actually pays per unit after discounts (printed as N.
 tags: [bill, item-table, pricing]
 x-hisaab-column: net_rate
 x-hisaab-priority: 40
-x-hisaab-header-aliases: ["N.RATE", "N RATE", "NRATE", "N/RATE", "Net Rate", "NETRATE", "N.RT", "NRT", "Net Rt", "NETRT"]
+x-hisaab-header-aliases: ["N.RATE", "N RATE", "NRATE", "N/RATE", "Net Rate", "NETRATE", "N.RT", "NRT", "Net Rt", "NETRT", "NtRate", "Nt Rate", "NT.RATE", "Nett Rate"]
 x-hisaab-implemented-in: https://github.com/NotKrish019/Hisaab/blob/main/app/parser.py
 x-hisaab-tested-by: [tests/python/test_knowledge.py, tests/python/test_parser.py]
 sources:
@@ -36,5 +36,9 @@ It is the rate that multiplies with the [quantity](quantity.md) to give the
 | 2995.00 | 45 | 0 | 1647.25, printed as 1647.3 |
 
 Marg ERP may print the net rate rounded to one decimal, so a check allows about 1% slack.
+
+Some Marg ERP setups print it as **NtRate** next to an MRP column and a GST-exclusive "Rate":
+MRP 329, Rate 105.93, NtRate 125.00 (= 105.93 × 1.18), Amount 1,000.00 for 8 pieces. The net
+rate is still what multiplies with the quantity.
 
 [^sample]: Sample Cosmetics Wholesale invoice (Marg ERP)

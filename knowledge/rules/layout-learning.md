@@ -27,11 +27,21 @@ fixes the numbers once; Hisaab should not make the same mistake on that supplier
 4. The result is stored with the supplier, in the shop's own account: header → column kind,
    e.g. `"n r": net_rate`.
 
+# Saving a new supplier's format
+
+The first time a supplier's bill is saved, Hisaab saves their **whole format** automatically: every
+printed header with its column. Columns whose numbers match the saved items are confirmed by them;
+the rest keep what the parser read. Nothing is saved unless at least one column is confirmed, and on
+a one-line bill a match can only confirm the parser (serial no. 1 = qty 1 is a coincidence, not
+evidence). Later bills from a known supplier only add corrections.
+
 # How it is used
 
 Each scan sends the shop's learned layouts. The parser reads the bill's GSTIN and supplier name
 first, picks the layout that matches (GSTIN first, then name), and lets it override the shared
-vocabulary for that supplier's headers. The review screen says the learned layout was used, and
+vocabulary for that supplier's headers. When none of the bill's headers is in the shared vocabulary, the
+saved format also finds the item table (a row where three or more headers are ones this supplier
+uses). A header that comes back from the OCR with a slip ("NtRale" for "NtRate") still matches. The review screen says the learned layout was used, and
 the supplier page shows it with a "Forget this layout" button.
 
 # Examples

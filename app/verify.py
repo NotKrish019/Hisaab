@@ -30,11 +30,20 @@ def _close(a: float, b: float) -> bool:
     return abs(a - b) <= TOLERANCE
 
 
+def line_adds_up(item: dict) -> bool:
+    """qty × rate = amount, or qty × rate less the line's discount % (Tally-style bills)."""
+    gross = item["qty"] * item["rate"]
+    if _close(gross, item["amount"]):
+        return True
+    discount = item.get("discountPct")
+    return bool(discount) and _close(gross * (1 - discount / 100), item["amount"])
+
+
 def verify(bill: ParsedBill, mean_ocr_score: float) -> Verification:
     notes = list(bill.notes)
 
     checked = [item for item in bill.items if None not in (item["qty"], item["rate"], item["amount"])]
-    lines_ok = sum(_close(item["qty"] * item["rate"], item["amount"]) for item in checked)
+    lines_ok = sum(line_adds_up(item) for item in checked)
 
     priced = [item["amount"] for item in bill.items if item["amount"] is not None]
     items_sum = round(sum(priced), 2) if priced and len(priced) == len(bill.items) else None

@@ -48,5 +48,9 @@ bottom:[^sample]
   the grand total is this bill's amount; the two account figures are read separately for
   [khata milan](../rules/khata-milan.md).
 * Quantities are right-aligned against the description. See [quantity](../bill-columns/quantity.md).
+* Another Marg ERP setup prints **SNO | HSN | Product | Qty | MRP | Rate | NtRate | Dis1 | GST |
+  Amount**, where Rate is before GST and NtRate includes it (105.93 × 1.18 = 125.00). NtRate is the
+  [net rate](../bill-columns/net-rate.md), the item amounts include GST, and the grand total comes
+  after the "CASH RECEIVED / PREV.BAL / CURR.BILL / TOTAL O/S" line.
 
 [^sample]: Sample Cosmetics Wholesale invoice (Marg ERP)

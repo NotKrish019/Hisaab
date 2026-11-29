@@ -70,7 +70,10 @@ export function transition(update, direction = 'forward') {
     return;
   }
   document.documentElement.dataset.nav = direction;
-  document.startViewTransition(update);
+  const viewTransition = document.startViewTransition(update);
+  // A quick second navigation skips this animation; the page itself still updates.
+  viewTransition.ready.catch(() => {});
+  viewTransition.finished.catch(() => {});
 }
 
 /** Cycles status messages while a long task runs; returns a stop function. */

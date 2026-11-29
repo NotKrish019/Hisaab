@@ -58,6 +58,20 @@ def numbers_in(text: str) -> list[float]:
     return values
 
 
+_UNIT_SUFFIX = re.compile(r"(?<=\d)\s*/?\s*(pcs|pc|nos|no|box|set|sets|pkt|dz|doz|kg|gm|g|ltr|ml|pair|prs)\.?$", re.I)
+_PERCENT_SUFFIX = re.compile(r"(?<=\d)\s*%$")
+
+
+def cell_number(text: str, percent: bool = False) -> float | None:
+    """The number in one table cell, allowing a unit ("299.00/pcs", "1.00Pcs.", "2 pcs")
+    and, for percentage columns, a trailing "%" ("42.00 %")."""
+    cleaned = _UNIT_SUFFIX.sub("", text.strip())
+    if percent:
+        cleaned = _PERCENT_SUFFIX.sub("", cleaned)
+    values = numbers_in(cleaned)
+    return values[0] if values else None
+
+
 def is_number_text(text: str) -> bool:
     """True when the whole OCR box is a single amount (a table cell)."""
     return parse_number(text.replace(" ", "")) is not None
@@ -117,7 +131,9 @@ def _repair_gstin(candidate: str) -> str:
     return "".join(chars)
 
 
-_MOBILE = re.compile(r"(?<![\dA-Za-z])(?:\+?91[\s-]*|0)?([6-9](?:[\s-]?\d){9})(?![\d])")
+# Digits may be grouped with spaces, dashes or dots ("895.000.1234"); a decimal amount never
+# matches because the 10 digits must not be followed by more digits.
+_MOBILE = re.compile(r"(?<![\dA-Za-z.])(?:\+?91[\s-]*|0)?([6-9](?:[\s.-]?\d){9})(?![\d])")
 
 
 def find_mobile(text: str) -> str | None:

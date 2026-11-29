@@ -6,7 +6,7 @@ tags: [bill, item-table, pricing, discount]
 x-hisaab-column: disc_pct
 x-hisaab-priority: 10
 x-hisaab-match: whole-header
-x-hisaab-header-aliases: ["DIS", "DISC", "Discount", "D", "DIS %", "Disc %", "Discount %", "D %"]
+x-hisaab-header-aliases: ["DIS", "DISC", "Discount", "D", "DIS %", "Disc %", "Discount %", "D %", "Dis1", "Disc1", "Dis 1", "Disc 1", "Dis2"]
 x-hisaab-implemented-in: https://github.com/NotKrish019/Hisaab/blob/main/app/parser.py
 x-hisaab-tested-by: [tests/python/test_knowledge.py, tests/python/test_parser.py]
 sources:

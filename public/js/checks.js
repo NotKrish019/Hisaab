@@ -24,13 +24,17 @@ export function checkArithmetic(bill) {
 
   for (const item of items) {
     if (!isNumber(item.qty) || !isNumber(item.rate) || !isNumber(item.amount)) continue;
-    const expectedPaise = Math.round(item.qty * item.rate * 100);
+    // Tally-style bills take the line's discount % off qty × rate.
+    const grossPaise = Math.round(item.qty * item.rate * 100);
+    const discounted = isNumber(item.discountPct) ? Math.round(grossPaise * (1 - item.discountPct / 100)) : grossPaise;
+    const expectedPaise =
+      Math.abs(toPaise(item.amount) - discounted) < Math.abs(toPaise(item.amount) - grossPaise) ? discounted : grossPaise;
     const differencePaise = toPaise(item.amount) - expectedPaise;
     if (Math.abs(differencePaise) > TOLERANCE_PAISE) {
       issues.push({
         type: 'line_mismatch',
         severity: differencePaise > 0 ? 'danger' : 'warning',
-        message: `${item.name || 'An item'}: ${item.qty} × ${formatINR(item.rate)} = ${formatINR(expectedPaise / 100)}, but the bill shows ${formatINR(item.amount)} (${differencePaise > 0 ? 'overcharged' : 'undercharged'} by ${formatINR(Math.abs(differencePaise) / 100)}).`,
+        message: `${item.name || 'An item'}: ${item.qty} × ${formatINR(item.rate)}${expectedPaise !== grossPaise ? ` less ${item.discountPct}%` : ''} = ${formatINR(expectedPaise / 100)}, but the bill shows ${formatINR(item.amount)} (${differencePaise > 0 ? 'overcharged' : 'undercharged'} by ${formatINR(Math.abs(differencePaise) / 100)}).`,
       });
     }
   }

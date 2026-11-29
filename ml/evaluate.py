@@ -71,7 +71,8 @@ def evaluate(folder: Path, show: int) -> None:
     failures = []
     seconds = []
 
-    for image_path in sorted(folder.glob("*.jpg")):
+    images = [path for path in sorted(folder.iterdir()) if path.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")]
+    for image_path in [path for path in images if path.with_suffix(".json").exists()]:
         meta = json.loads(image_path.with_suffix(".json").read_text(encoding="utf-8"))
         started = time.perf_counter()
         predicted = reader.read(image_path.read_bytes())
