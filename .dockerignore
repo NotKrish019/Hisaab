@@ -1,0 +1,21 @@
+.git
+.venv
+node_modules
+coverage
+tests
+ml
+sample-bills
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.env
+.env.*
+*.md
+eslint.config.js
+package*.json
+requirements-dev.txt
+.devcert
+.coverage
+firestore.rules
+# The OKF knowledge bundle is read by the parser at runtime: always include it.
+!knowledge/

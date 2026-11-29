@@ -1,0 +1,11 @@
+{
+  "name": "Hisaab · Digital Bahi-Khata",
+  "short_name": "Hisaab",
+  "description": "Snap a supplier bill, track what you owe and catch overcharges.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0c0e0d",
+  "theme_color": "#0c0e0d",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

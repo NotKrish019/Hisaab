@@ -1,0 +1,54 @@
+rules_version = '2';
+
+// Hisaab: every shopkeeper's khata lives under users/{their uid}.
+// Only that signed-in user can read or write it; nobody can list other users.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function smallText(value, max) {
+      return value is string && value.size() <= max;
+    }
+
+    function money(value) {
+      return (value is int || value is float) && value >= 0 && value <= 100000000;
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && request.resource.data.keys().hasOnly(['provider', 'lastSignInAt']);
+
+      match /bills/{billId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.id == billId
+          && smallText(request.resource.data.supplierName, 120)
+          && request.resource.data.supplierName.size() > 0
+          && money(request.resource.data.total)
+          && request.resource.data.items is list
+          && request.resource.data.items.size() <= 200;
+      }
+
+      match /payments/{paymentId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.id == paymentId
+          && smallText(request.resource.data.supplierName, 120)
+          && request.resource.data.supplierName.size() > 0
+          && money(request.resource.data.amount);
+      }
+
+      match /suppliers/{supplierKey} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.key == supplierKey
+          && smallText(request.resource.data.name, 120)
+          && smallText(request.resource.data.phone, 15)
+          && smallText(request.resource.data.upi, 320);
+      }
+      // Anything not matched above is refused (Firestore denies by default).
+    }
+  }
+}

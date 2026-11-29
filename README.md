@@ -1,0 +1,427 @@
+# Hisaab (हिसाब): a digital bahi-khata for small shops
+
+**Track: MSME Growth & Productivity (with Financial Inclusion)**
+
+Every evening, millions of small shopkeepers in India copy supplier bills by hand into a ledger (*bahi-khata*).
+They do it to answer three questions:
+
+1. *How much do I owe each supplier?*
+2. *Up to which date have I paid them?*
+3. *Am I being overcharged?*
+
+**Hisaab answers all three from a phone photo of the bill**, and lets the shopkeeper pay and record payments by voice in Hindi, Hinglish or English.
+
+> Built from a real shop: a cosmetics and hosiery store where the owner pays each supplier a rounded
+> amount every week (bills of ₹5,691 + ₹2,479 + ₹1,768 get one ₹10,000 payment) and tracks "paid till" dates in a paper ledger.
+> Its real supplier bills (for example a Marg ERP invoice with MRP, discount % and net-rate columns) are what the scanner is tuned on.
+
+**No external AI API is used.** Bill reading (OCR + parser) and speech-to-text (Whisper) run on our own Cloud Run server
+from open-source models. Firebase is used only for Google sign-in and storing each shopkeeper's own data.
+
+---
+
+## Contents
+- [What it does](#what-it-does)
+- [Architecture](#architecture)
+- [How a bill is read](#how-a-bill-is-read)
+- [Shop knowledge (Google's Open Knowledge Format)](#shop-knowledge-googles-open-knowledge-format)
+- [How voice works](#how-voice-works)
+- [How payments are settled](#how-payments-are-settled)
+- [Sign-in and data sync](#sign-in-and-data-sync)
+- [Measured accuracy](#measured-accuracy)
+- [Security](#security) · [Accessibility](#accessibility) · [Efficiency](#efficiency) · [Testing](#testing)
+- [Project layout](#project-layout) · [Run locally](#run-locally) · [Deploy](#deploy-google-cloud-run)
+
+---
+
+## What it does
+
+| Problem in the paper ledger | Hisaab |
+|---|---|
+| Copying every bill by hand | **Snap a photo.** The self-hosted OCR pipeline reads supplier, GSTIN, phone, bill no., date, items, GST and total. The shopkeeper checks it on a review screen before anything is saved. |
+| Wholesale bills priced as "MRP less discount" (Marg ERP and similar) | Reads **Rate (MRP)**, **DIS %**, **N.RATE (net rate)** and **Qty** into the right fields, and knows GST is already inside the amounts, so nothing is counted twice. Sideways or upside-down photos are turned upright first. |
+| Weekly lump-sum payments are hard to match to bills | Payments are applied **oldest bill first**, giving a **"paid till" date** per supplier. |
+| "How much should I pay this week?" | **Weekly payment helper**: clears bills up to a date, rounded the way shopkeepers pay (₹9,938 → ₹10,000), with the extra kept as advance. |
+| Overcharges slip through | **Bill checks**: qty × rate errors, wrong totals, duplicate bills, and **rate increases** against the supplier's last bill. |
+| No time to type payments | **Bol ke hisaab (voice)**: say *"Glamour ko das hazaar UPI se diye"* and confirm with one tap. Ask *"Balaji ka kitna baaki hai?"* and get the answer in Hinglish. |
+| New supplier walks in | **Add by voice**: *"एक नया supplier add करो राधा रमन traders के नाम से"* → a confirm card (name + WhatsApp number), then *"Payment likho?"*. |
+| Paying is a separate chore from writing it down | **Pay by voice**: *"Radha Raman ko 2000 Paytm se bhejne hain"* opens the pay screen showing which bills it clears. **Cash** saves in one tap; **UPI** opens PhonePe, Google Pay, Paytm or the phone's UPI app chooser with the amount filled in. |
+| Supplier needs to know you paid | **One-tap WhatsApp note straight into the supplier's chat.** The number is picked from contacts (only the chosen contact is shared), typed, or read off the bill's letterhead. |
+| A new phone, or a lost one | **Sign in with Google.** The khata lives in the shopkeeper's own Firestore account, works offline in the shop and syncs when the network is back. |
+| OCR slips on item names | **Learns the shop's catalogue**: scanned names snap to items already saved ("348" → "34B"), so accuracy improves with use. |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Phone["Shopkeeper's phone (PWA, works offline)"]
+        UI["Screens<br/>khata · scan · pay · voice"]
+        Logic["On-device logic<br/>ledger · checks · intent parser"]
+        Local[("Local copy<br/>localStorage")]
+        UI --> Logic --> Local
+    end
+
+    subgraph CloudRun["Google Cloud Run: our FastAPI server (stores nothing)"]
+        API["API + security layer<br/>token check · rate limits · CSP"]
+        OCR["Bill reader<br/>PP-OCRv6 + parser + self-check"]
+        STT["Speech-to-text<br/>Whisper base / small"]
+        API --> OCR
+        API --> STT
+    end
+
+    subgraph Firebase["Firebase (free Spark plan)"]
+        Auth["Authentication<br/>Google sign-in"]
+        DB[("Firestore<br/>users/{uid}/...")]
+    end
+
+    UI -- "bill photo / voice clip<br/>+ ID token" --> API
+    UI -- "Google sign-in" --> Auth
+    Local <-- "live two-way sync" --> DB
+    UI -. "wa.me link" .-> WA["WhatsApp chat<br/>with the supplier"]
+    UI -. "upi:// link" .-> UPI["PhonePe / GPay / Paytm"]
+```
+
+- **The phone does the bookkeeping.** Ledger maths, checks and voice-command understanding all run on the phone, so the khata opens instantly and works offline.
+- **The server does the heavy AI work** (OCR and speech) with open-source models baked into the container image. It keeps no state, so Cloud Run can scale it to zero.
+- **Firestore holds each shopkeeper's data** under their own user id, protected by [security rules](firestore.rules).
+
+---
+
+## How a bill is read
+
+```mermaid
+flowchart TD
+    A["📷 Photo<br/>(in-app camera or gallery)"] --> B["Resize + even out lighting<br/>(CLAHE)"]
+    B --> C{"Text running<br/>sideways?"}
+    C -- yes --> D["Rotate 90°, keep the turn<br/>the OCR reads best"]
+    C -- no --> E
+    D --> E["OCR: PaddleOCR PP-OCRv6<br/>on ONNX Runtime"]
+    E --> F["Layout: estimate tilt,<br/>straighten, rebuild rows"]
+    F --> G["Parser: header → columns → items<br/>totals block · GSTIN · bill no. · date · phone"]
+    G --> H["Self-check: does the bill add up?<br/>qty × rate · items vs total · GST in or out"]
+    H --> I["Review screen with confidence<br/>+ plain-language notes"]
+    I --> J["Shopkeeper confirms → saved"]
+```
+
+Domain knowledge built into the parser:
+- **Column vocabulary of Indian billing software**: `Qty`, `Rate`, `N.RATE` (net rate), `MRP`, `DIS` (discount %), `SCH` (scheme %), `HSN`, `GST`, `Amount`. When both a rate and a net rate are printed, the net rate is what the shop pays and the rate is the MRP. A discount % is kept only if the bill's arithmetic confirms it (MRP × (1 − DIS%) ≈ net rate).
+- **Which totals reading is right** is decided by arithmetic. On MRP-based bills, items + round-off = grand total and the GST is already inside, so the "Sub Total" and "1st Discount" lines are not applied again.
+- **GSTIN checksum** (official mod-36 algorithm) verifies the GSTIN and repairs OCR look-alikes by position (O↔0, Z↔2).
+- Indian number formats (`1,23,456.00`), OCR misreads (`1.275.00`, `21-0ct-2026`, `COST 0 2.5%` for `CGST @ 2.5%`), and ignoring "previous balance" lines.
+- **Tilted photos**: totals labels and amounts are paired by order, which survives perspective; quantities that sit hard against the description column are moved to the Qty column.
+
+Example: a real Marg ERP invoice from one of the shop's suppliers (photographed sideways; supplier details changed here) is read completely, with high confidence:
+
+| Qty | Item | MRP | Disc % | Net rate | Amount |
+|---|---|---|---|---|---|
+| 2 | FYC Korean Glass Bleach 270 gm | 499 | 45 | 274.45 | 548.90 |
+| 2 | FYC R Glow Pop Boba Cream 50 gm | 1,099 | 40 | 659.40 | 1,318.80 |
+| … | 3 more items | | | | |
+| | **Items ₹5,026.35 − round-off ₹0.35 = Grand total ₹5,026** (GST ₹766.76 included) | | | | |
+
+---
+
+## Shop knowledge (Google's Open Knowledge Format)
+
+What the app knows about Indian supplier bills and shop speech is kept in [`knowledge/`](knowledge/), a bundle in
+Google's [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) (OKF v0.3):
+one Markdown file per concept, with a small YAML header. People, the code and AI tools all read the same files.
+
+```mermaid
+flowchart LR
+    subgraph K["knowledge/ (OKF v0.3 bundle)"]
+        C["bill-columns/<br/>Qty · N.RATE · MRP · DIS · SCH …"]
+        S["billing-software/<br/>Marg ERP layout"]
+        R["rules/<br/>GST included · totals · GSTIN · oldest bill first"]
+        V["voice/<br/>amounts · modes · UPI apps · dates"]
+        E["examples/<br/>Sample Cosmetics Wholesale invoice"]
+    end
+    C -- "loaded at start-up" --> P["Bill parser<br/>(app/knowledge.py)"]
+    V -- "every example row checked" --> J["Voice parser tests<br/>(tests/js/knowledge.test.js)"]
+    C -- "every alias checked" --> T["Python tests<br/>(tests/python/test_knowledge.py)"]
+    E -. "source of" .-> C
+    E -. "source of" .-> R
+```
+
+- **The parser runs on it.** Which header words mean *Qty*, *Net rate*, *MRP* or *Disc %* is read from
+  `knowledge/bill-columns/` when the server starts. Teaching Hisaab a new supplier's column header means adding
+  one word to a Markdown file, not editing code. Switching to the bundle changed nothing measurable: all 98 header
+  variants tested classify exactly as before, and accuracy on the 60-bill set is unchanged.
+- **The knowledge can't drift from the code.** Tests check that the bundle follows the OKF v0.3 spec (frontmatter,
+  links, timestamps, actors), that every header alias is recognised as its column, and that every example row in
+  the voice concepts (*"dhai hazaar"* → 2,500, *"PTM se"* → Paytm, *"kal"* → yesterday) is understood by the phone's
+  command parser.
+- **Trust is recorded honestly.** Each concept lists its sources (e.g. the real sample invoice) and is marked
+  `verified` by `process:hisaab-tests`, the machine-confirmed tier. When the shopkeeper confirms a concept, adding a
+  `human:` entry raises it to human-reviewed, as the spec defines.
+
+## How voice works
+
+```mermaid
+sequenceDiagram
+    actor S as Shopkeeper
+    participant P as Phone (Hisaab)
+    participant W as Our server (Whisper)
+
+    S->>P: Tap mic, speak<br/>"Glamour ko das hazaar UPI se diye"
+    loop every few seconds while speaking
+        P->>W: audio so far (fast model)
+        W-->>P: live caption
+    end
+    P->>P: Pause detected → stop recording
+    P->>W: full clip (fast model, prompted with supplier names)
+    W-->>P: transcript
+    P->>P: Understand: supplier · amount · mode · date · intent
+    P-->>S: Confirm card: Glamour Cosmetics · ₹10,000 · UPI · today
+    P->>W: same clip (accurate model)
+    W-->>P: second transcript
+    P-->>S: "✓ Double-checked" (or corrects the card)
+    S->>P: Tap Save → khata, totals and "paid till" update
+```
+
+- **Speech-to-text:** OpenAI's open-source Whisper models (MIT licence) via faster-whisper, int8 on CPU, on our server. No audio is stored and no third-party API is called.
+- **Prompting the speech model:** Whisper accepts an initial prompt. We send the shop's own supplier names plus example Hinglish payment sentences, which steers spelling *and script*:
+
+  | Spoken (Hindi) | Without prompt | With our prompt |
+  |---|---|---|
+  | ग्लैमर कॉस्मेटिक्स को दस हज़ार रुपये यूपीआई से दिए | `Glammer Cosmetics Co.Dars HR Rupel UPICEDIA` | `Glamour Cosmetics ko das hazaar rupaye UPI se diye.` |
+  | बालाजी होज़री को पाँच हज़ार नकद दिए | `BALA Ji Hojri Kopan Chhajarna Kaddriye.` | `Balaji Hosiery ko paanch hazaar nakad diye.` |
+
+- **Understanding the command (on the phone, no AI service):** Devanagari transliteration with Hindi schwa deletion; Indian number words (*das hazaar*, *dhai hazaar* = 2,500, *sava do hazaar* = 2,250, *1.5 lakh*); payment modes and UPI apps (*UPI se, nakad, cheque, PhonePe, Paytm*); dates (*aaj, kal, parso, 5 tarikh*); and sound-alike matching of supplier names (*"Balaji Hojri"* → Shree Balaji Hosiery). Replies come back in the language they were asked in.
+- **Intents:** record a payment · open the pay screen · add a supplier · ask what is due (one supplier, this week, everyone).
+- **Measured:** 9 spoken test commands (Hindi, Hinglish, Indian English): the accurate pass got **9/9** fully right; the fast pass got 8/9.
+- **Safety:** nothing is saved from speech alone. The confirm card shows every field, and the double-check never overwrites anything the user has edited.
+
+---
+
+## How payments are settled
+
+A payment is applied to the **oldest unpaid bill first**: the same way shopkeepers think about "paid till".
+All money maths is done in integer paise, so there are no rounding errors.
+
+```mermaid
+flowchart LR
+    Pay["Pay ₹2,000 to<br/>Radha Raman Traders"] --> B1
+    B1["20 Nov bill ₹1,768<br/>✓ cleared"] --> B2
+    B2["24 Nov bill ₹2,479<br/>₹232 paid · ₹2,247 still due"] --> B3
+    B3["27 Nov bill ₹5,691<br/>waiting"]
+    style B1 fill:#1d6b40,color:#fff
+    style B2 fill:#7f4f00,color:#fff
+```
+
+Paying by UPI from the pay screen:
+
+```mermaid
+sequenceDiagram
+    actor S as Shopkeeper
+    participant H as Hisaab
+    participant U as UPI app (PhonePe / GPay / Paytm)
+    participant W as WhatsApp
+
+    S->>H: "Radha Raman ko 2000 Paytm se bhejne hain"
+    H-->>S: Pay screen: which bills ₹2,000 clears
+    S->>H: Pay ₹2,000 by UPI
+    H->>H: Remember the pending payment (survives a reload)
+    H->>U: upi://pay link with payee, amount and note
+    S->>U: Approve with UPI PIN
+    U-->>S: back to Hisaab
+    H-->>S: "Did it go through?" (+ optional UPI ref no.)
+    S->>H: Yes
+    H->>H: Save the payment, update "paid till"
+    H->>W: Ready message straight into the supplier's chat
+```
+
+UPI apps don't report results back to websites, so the shopkeeper confirms the payment. That is also why nothing is recorded until they do.
+
+---
+
+## Sign-in and data sync
+
+```mermaid
+sequenceDiagram
+    actor S as Shopkeeper
+    participant P as Phone (Hisaab)
+    participant A as Firebase Auth
+    participant F as Firestore
+    participant API as Our server
+
+    S->>P: Open the app
+    P-->>S: Sign-in screen
+    S->>A: Continue with Google
+    A-->>P: Signed in (user id + ID token)
+    P->>P: Load this account's copy on the phone (instant)
+    P->>F: Upload bills made before sign-in (first time only)
+    F-->>P: Live listeners: bills · payments · suppliers
+    S->>P: Save a bill
+    P->>F: Write (queued while offline, sent when back online)
+    S->>P: Scan a bill
+    P->>API: Photo + Authorization header (Bearer ID token)
+    API->>API: Verify token signature, project, issuer, expiry
+    API-->>P: Bill details
+```
+
+Firestore data model (each user can only reach their own branch):
+
+```mermaid
+erDiagram
+    USER ||--o{ BILL : has
+    USER ||--o{ PAYMENT : has
+    USER ||--o{ SUPPLIER : has
+    SUPPLIER ||--o{ BILL : "matched by name"
+    SUPPLIER ||--o{ PAYMENT : "matched by name"
+    USER {
+        string uid "Firebase user id"
+        string provider
+        timestamp lastSignInAt
+    }
+    BILL {
+        string id
+        string supplierName
+        string billNumber
+        date billDate
+        array items "name, qty, rate, mrp, discountPct, amount"
+        number tax
+        bool taxIncluded
+        number total
+    }
+    PAYMENT {
+        string id
+        string supplierName
+        number amount
+        date date
+        string mode "cash / upi / cheque / bank"
+        string note "UPI ref no."
+    }
+    SUPPLIER {
+        string key
+        string name
+        string phone "WhatsApp"
+        string upi "UPI ID"
+    }
+```
+
+---
+
+## Measured accuracy
+
+**Bill scanning**: 60 synthetic phone photos across 4 Indian bill layouts (tilt, perspective, shadow, blur, JPEG noise):
+
+| Field | Accuracy |
+|---|---|
+| Supplier, bill no., date, GSTIN | 100% |
+| Total, subtotal, GST, discount, round-off | 100% |
+| Item lines (precision / recall) | 97.9% / 97.9% |
+| Bills read perfectly | 91.7% (the misses are single-letter slips in item names, which the shop's item memory corrects) |
+
+Plus real supplier bills from the shop, e.g. the Marg ERP invoice above: every field correct, high confidence.
+
+Reproduce: `python -m ml.synth.generate_bills --count 60 --out ml/data/eval` then `python -m ml.evaluate ml/data/eval`.
+Real bills are evaluated the same way by placing a hand-checked JSON next to each photo (photos are private and never committed).
+
+---
+
+## Security
+
+```mermaid
+flowchart LR
+    R["Request"] --> H["HTTPS + HSTS<br/>strict CSP · nosniff"]
+    H --> T["Firebase ID token<br/>verified on our server"]
+    T --> L["Per-user rate limit<br/>+ concurrent-scan cap"]
+    L --> V["Upload checks<br/>type allow-list · magic bytes<br/>base64 · size while streaming"]
+    V --> M["Models run in memory<br/>nothing stored"]
+```
+
+- **No secrets in the repo.** The Firebase web config is public by design and comes from environment variables. Bill photos and voice clips are processed in memory and never stored.
+- **Sign-in:** Firebase Authentication with Google accounts. The scanning and voice APIs verify the Firebase ID token (RS256 signature against Google's cached public keys, project, issuer, expiry) on every request.
+- **Data:** [Firestore rules](firestore.rules) give each user access only to `users/{their uid}` and check record shapes and sizes; everything else is denied. Signing out wipes that account's copy from the phone.
+- **Uploads:** type allow-list, magic-byte check, base64 validation, 5 MB cap enforced while streaming; voice clips checked by container signature (WebM/Ogg/MP4/WAV), 1.5 MB / 30 s cap, sanitised prompt hints.
+- **Browser hardening:** strict CSP (`default-src 'self'`, no inline scripts or styles; only Google sign-in and Firestore origins added), `Permissions-Policy` limits camera and microphone to this site, frame-ancestors none, generic error messages (no stack traces).
+- All text is rendered with `textContent` (never `innerHTML`); every record, including cloud data and backups, is re-validated before use.
+- The container runs as a non-root user.
+
+## Accessibility
+- Semantic landmarks, a skip link, and a label on every input.
+- `aria-live` status for scanning, checks and sign-in errors; focus moves to each new page's heading.
+- Visible focus rings, 44 px touch targets, WCAG-AA colour contrast, and support for reduced motion.
+- **Voice entry in Hindi/Hinglish** for shopkeepers who find typing hard; replies come back in the language they were asked in.
+
+## Efficiency
+- **The bookkeeping runs on the phone**: no server round-trip to open the khata, check a bill or understand a voice command.
+- Photos are resized on the phone (~300 KB) before upload; the server caps image size and parallel scans.
+- **Sideways detection is cheap**: a box-only detection pass decides whether to rotate before the full OCR read.
+- Models are baked into the container image, so there are no downloads at start-up, and the server is stateless, so Cloud Run can scale it to zero.
+- Network-first service worker; the pinned Firebase SDK is cached for offline starts.
+
+## Testing
+
+```bash
+python -m pytest --cov            # 273 tests, 93% coverage (incl. a real-OCR end-to-end test)
+npm install && npm test           # 201 tests: ledger, checks, validation, storage, sync hooks, voice commands
+ruff check . && npx eslint .      # lint (both clean)
+```
+
+What is covered:
+- **Bill reading**: parser on many layouts, including the real Marg ERP invoice's layout and sideways/upside-down photos.
+- **Money maths**: oldest-first payment settlement, totals checks, GST included vs added.
+- **Server**: auth (tokens signed with a throwaway key: valid, expired, other project, tampered), upload validation, rate limits, security headers.
+- **Phone side**: voice-command understanding in Hindi/Hinglish/English, storage, per-account copies and sync hooks.
+- **Knowledge bundle**: OKF v0.3 conformance, every column alias, every voice example row.
+
+---
+
+## Project layout
+
+```
+public/              Mobile-first PWA (vanilla JS, no framework, no build step)
+  js/app.js          Router, sign-in gate, start-up
+  js/firebase.js     Firebase Auth (Google) + Firestore, SDK pinned to one version
+  js/cloud.js        Two-way sync: users/{uid}/bills|payments|suppliers, offline queue, live updates
+  js/store.js        Instant local copy per account; every record validated
+  js/ledger.js       Oldest-first payment settlement, paid-till, weekly suggestion (integer paise)
+  js/checks.js       Overcharge / duplicate / rate-change checks
+  js/intent.js       Hindi/Hinglish/English command understanding
+  js/assistant.js    Answers and payment previews in the language asked
+  js/camera.js       In-app camera (no hand-off to the camera app on low-memory phones)
+  js/contacts.js     Contact picker, WhatsApp and UPI links
+  js/views/          Screens: login, home, add bill, bill form, supplier, pay, voice
+app/                 Python FastAPI server (stateless)
+  main.py            Routes, security middleware
+  auth.py            Firebase ID token verification
+  ocr.py             PP-OCRv6 via RapidOCR / ONNX Runtime
+  pipeline.py        Photo clean-up, orientation, OCR → parse → verify
+  layout.py          Deskew + row reconstruction
+  parser.py          Bill fields, item columns, totals
+  knowledge.py       Reads the OKF knowledge bundle (column vocabulary)
+  verify.py          Arithmetic self-check → confidence + notes
+  voice.py           Whisper speech-to-text with supplier-aware prompting
+  security.py        Upload validation, rate limiting, security headers
+firestore.rules      Per-user access to the khata
+knowledge/           Shop knowledge as an OKF v0.3 bundle: bill columns, Marg ERP, rules, voice, examples
+ml/                  Synthetic bill generator + evaluation harness
+tests/python, tests/js
+```
+
+## Run locally
+```bash
+python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt   # Windows path; use .venv/bin on macOS/Linux
+uvicorn --factory app.main:create_production_app --port 8080
+# open http://localhost:8080 and tap "Try a sample shop"
+```
+Without the `FIREBASE_*` variables Hisaab runs without sign-in and keeps data on the phone only.
+
+### Sign-in setup (Firebase, free Spark plan)
+1. Create a project at [console.firebase.google.com](https://console.firebase.google.com), add a **Web app**, and put its config in the environment (see [`.env.example`](.env.example)).
+2. **Authentication → Sign-in method**: turn on **Google**.
+3. **Authentication → Settings → Authorized domains**: add your Cloud Run domain.
+4. **Firestore Database → Create database** (production mode, region `asia-south1`), then paste [`firestore.rules`](firestore.rules) into **Rules** and publish.
+
+## Deploy (Google Cloud Run)
+```bash
+gcloud run deploy hisaab --source . --region asia-south1 --memory 4Gi --cpu 4 --concurrency 4 \
+  --max-instances 2 --allow-unauthenticated \
+  --set-env-vars FIREBASE_API_KEY=...,FIREBASE_AUTH_DOMAIN=...,FIREBASE_PROJECT_ID=...,FIREBASE_APP_ID=...
+```
+OCR and Whisper models are downloaded during the image build, so the repo stays small and cold starts need no downloads.
+To save memory, set `VOICE_ACCURATE_MODEL=` (empty) to run voice with the fast model only.

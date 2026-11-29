@@ -1,0 +1,12 @@
+# Reading a bill
+
+* [Line arithmetic](line-arithmetic.md) - qty × rate = amount, and filling a missed qty or rate
+* [Discount confirmation](discount-confirmation.md) - keep a discount % only if the numbers agree
+* [Totals reconciliation](totals-reconciliation.md) - choose the reading of the totals block under which the bill adds up
+* [GST included in the amounts](gst-included.md) - MRP-based bills where GST must not be added again
+* [GSTIN checksum](gstin-checksum.md) - verify and repair a supplier's GST number
+* [Photo orientation](photo-orientation.md) - turn sideways or upside-down photos upright
+
+# Money
+
+* [Oldest bill first](oldest-bill-first.md) - how a payment settles a supplier's bills

@@ -1,0 +1,18 @@
+node_modules/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+# Real bill photos are private - never commit them.
+sample-bills/
+ml/data/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+# Local HTTPS certificate for testing on a phone over Wi-Fi.
+.devcert/
+.coverage

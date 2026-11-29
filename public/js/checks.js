@@ -1,0 +1,148 @@
+/**
+ * "Is this amount right?" checks - the reason shopkeepers keep a ledger at all.
+ * Each check returns issues of the shape { type, severity, message }.
+ * Severity is one of: 'danger' (likely money lost), 'warning', 'info'.
+ */
+import { formatDate, formatINR } from './format.js';
+import { supplierKey, toPaise } from './ledger.js';
+
+/** Allow ₹1 of slack for rounding on printed bills. */
+const TOLERANCE_PAISE = 100;
+/** Ignore rate changes smaller than 0.5%. */
+const RATE_CHANGE_THRESHOLD = 0.005;
+const SEVERITY_ORDER = { danger: 0, warning: 1, info: 2 };
+
+const itemKey = (name) => String(name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const billNumberKey = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+
+/** Verifies qty × rate per line, the items subtotal and the final total. */
+export function checkArithmetic(bill) {
+  const issues = [];
+  const items = bill.items ?? [];
+
+  for (const item of items) {
+    if (!isNumber(item.qty) || !isNumber(item.rate) || !isNumber(item.amount)) continue;
+    const expectedPaise = Math.round(item.qty * item.rate * 100);
+    const differencePaise = toPaise(item.amount) - expectedPaise;
+    if (Math.abs(differencePaise) > TOLERANCE_PAISE) {
+      issues.push({
+        type: 'line_mismatch',
+        severity: differencePaise > 0 ? 'danger' : 'warning',
+        message: `${item.name || 'An item'}: ${item.qty} × ${formatINR(item.rate)} = ${formatINR(expectedPaise / 100)}, but the bill shows ${formatINR(item.amount)} (${differencePaise > 0 ? 'overcharged' : 'undercharged'} by ${formatINR(Math.abs(differencePaise) / 100)}).`,
+      });
+    }
+  }
+
+  const allLinesPriced = items.length > 0 && items.every((item) => isNumber(item.amount));
+  const itemsPaise = allLinesPriced ? items.reduce((sum, item) => sum + toPaise(item.amount), 0) : null;
+
+  if (itemsPaise !== null && isNumber(bill.subtotal)) {
+    const differencePaise = toPaise(bill.subtotal) - itemsPaise;
+    if (Math.abs(differencePaise) > TOLERANCE_PAISE) {
+      issues.push({
+        type: 'subtotal_mismatch',
+        severity: differencePaise > 0 ? 'danger' : 'warning',
+        message: `Items add up to ${formatINR(itemsPaise / 100)}, but the subtotal says ${formatINR(bill.subtotal)}.`,
+      });
+    }
+  }
+
+  const basePaise = isNumber(bill.subtotal) ? toPaise(bill.subtotal) : itemsPaise;
+  if (basePaise !== null && isNumber(bill.total)) {
+    // On MRP-based bills GST is already inside the item amounts, so it is not added again.
+    const addedTaxPaise = bill.taxIncluded ? 0 : toPaise(bill.tax);
+    const expectedPaise = basePaise - toPaise(bill.discount) + addedTaxPaise + toPaise(bill.roundOff);
+    const differencePaise = toPaise(bill.total) - expectedPaise;
+    if (Math.abs(differencePaise) > TOLERANCE_PAISE) {
+      const formula = bill.taxIncluded ? 'Subtotal − discount + round-off' : 'Subtotal − discount + tax + round-off';
+      issues.push({
+        type: 'total_mismatch',
+        severity: differencePaise > 0 ? 'danger' : 'warning',
+        message: `${formula} = ${formatINR(expectedPaise / 100)}, but the bill total is ${formatINR(bill.total)}.`,
+      });
+    }
+  }
+
+  return issues;
+}
+
+/** Flags a bill that has already been entered (same bill number, or same date and total). */
+export function checkDuplicates(bill, existingBills) {
+  const supplier = supplierKey(bill.supplierName);
+  const number = billNumberKey(bill.billNumber);
+  const others = existingBills.filter(
+    (other) => other.id !== bill.id && supplierKey(other.supplierName) === supplier,
+  );
+
+  const sameNumber = number && others.find((other) => billNumberKey(other.billNumber) === number);
+  if (sameNumber) {
+    return [{
+      type: 'duplicate',
+      severity: 'danger',
+      message: `Bill no. ${bill.billNumber} from this supplier is already saved (dated ${formatDate(sameNumber.billDate)}). Saving it again would count it twice.`,
+    }];
+  }
+
+  const sameDayAndTotal = others.find(
+    (other) => other.billDate === bill.billDate && toPaise(other.total) === toPaise(bill.total),
+  );
+  if (sameDayAndTotal && isNumber(bill.total)) {
+    return [{
+      type: 'possible_duplicate',
+      severity: 'warning',
+      message: `A ${formatINR(bill.total)} bill from this supplier on ${formatDate(bill.billDate)} is already saved. Is this the same bill?`,
+    }];
+  }
+  return [];
+}
+
+/** Compares each item's rate with the last rate this supplier charged for it. */
+export function checkRateChanges(bill, existingBills) {
+  const supplier = supplierKey(bill.supplierName);
+  const earlierBills = existingBills
+    .filter(
+      (other) =>
+        other.id !== bill.id &&
+        supplierKey(other.supplierName) === supplier &&
+        other.billDate <= bill.billDate,
+    )
+    .sort((a, b) => a.billDate.localeCompare(b.billDate));
+
+  // Later bills overwrite earlier ones, leaving the most recent rate per item.
+  const lastRates = new Map();
+  for (const other of earlierBills) {
+    for (const item of other.items ?? []) {
+      if (isNumber(item.rate) && item.rate > 0) {
+        lastRates.set(itemKey(item.name), { rate: item.rate, unit: item.unit, billDate: other.billDate });
+      }
+    }
+  }
+
+  const issues = [];
+  for (const item of bill.items ?? []) {
+    const previous = lastRates.get(itemKey(item.name));
+    if (!previous || !isNumber(item.rate)) continue;
+    const unitsComparable = !previous.unit || !item.unit || itemKey(previous.unit) === itemKey(item.unit);
+    if (!unitsComparable) continue;
+
+    const change = (item.rate - previous.rate) / previous.rate;
+    if (Math.abs(change) < RATE_CHANGE_THRESHOLD) continue;
+    const percent = `${change > 0 ? '+' : ''}${(change * 100).toFixed(1)}%`;
+    issues.push({
+      type: change > 0 ? 'rate_increase' : 'rate_decrease',
+      severity: change > 0 ? 'warning' : 'info',
+      message: `${item.name}: rate ${change > 0 ? 'went up' : 'came down'} from ${formatINR(previous.rate)} to ${formatINR(item.rate)} (${percent}) since the ${formatDate(previous.billDate)} bill.`,
+    });
+  }
+  return issues;
+}
+
+/** Runs every check and returns issues ordered from most to least serious. */
+export function runChecks(bill, existingBills = []) {
+  return [
+    ...checkDuplicates(bill, existingBills),
+    ...checkArithmetic(bill),
+    ...checkRateChanges(bill, existingBills),
+  ].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+}

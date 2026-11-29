@@ -1,0 +1,418 @@
+/**
+ * Pay a supplier.
+ *
+ * The screen shows exactly how the amount settles the supplier's bills,
+ * oldest first (cleared, part-paid, or still waiting). Cash is saved at once;
+ * UPI hands the amount to the phone's UPI app, and when the shopkeeper comes
+ * back the app asks whether it went through before writing it in the khata.
+ * Either way, a WhatsApp message to the supplier is one tap away.
+ */
+import { UPI_APP_NAMES, formatMobile, normalizeUpiId, parseUpiQr, upiPayUrl } from '../contacts.js';
+import { el, field } from '../dom.js';
+import { formatDate, formatINR, todayISO } from '../format.js';
+import { allocatePayment, amountToClear, buildLedgers, supplierKey } from '../ledger.js';
+import {
+  addPayment, clearPendingUpi, findSupplier, getData, getPendingUpi, saveSupplier, setPendingUpi,
+} from '../store.js';
+import { PAYMENT_MODES, cleanAmount, cleanText } from '../validate.js';
+import { stamp, whatsappLink } from './components.js';
+
+const MODE_OPTIONS = {
+  cash: { icon: '💵', label: 'Cash', hint: 'Handed over in person' },
+  upi: { icon: '📱', label: 'UPI', hint: 'PhonePe, Google Pay, Paytm…' },
+  cheque: { icon: '🧾', label: 'Cheque', hint: '' },
+  bank: { icon: '🏦', label: 'Bank transfer', hint: 'NEFT / IMPS' },
+};
+const UPI_APPS = Object.keys(UPI_APP_NAMES);
+const qrSupported = () => typeof globalThis.BarcodeDetector === 'function';
+
+/* ---------- Bill-by-bill split ---------- */
+
+function splitRows(ledger, amount, onPickBill) {
+  const plan = allocatePayment(ledger, amount ?? 0);
+  if (!plan.rows.length) {
+    return el(
+      'p',
+      { class: 'split-empty' },
+      ledger.advance > 0
+        ? `No bills due. ${formatINR(ledger.advance)} is already with them as advance; this adds to it.`
+        : 'No bills due. This payment will be kept as advance against the next bill.',
+    );
+  }
+  const rows = plan.rows.map((row) => {
+    const { bill } = row;
+    const outcome = {
+      cleared: el('span', { class: 'split-outcome is-cleared' }, '✓ Cleared'),
+      partial: el('span', { class: 'split-outcome is-partial' }, `${formatINR(row.dueAfter)} still due`),
+      untouched: el('span', { class: 'split-outcome is-waiting' }, 'Waiting'),
+    }[row.result];
+    return el(
+      'li',
+      { class: `split-row is-${row.result}` },
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'split-pick',
+          'aria-label': `Pay up to the ${formatINR(bill.total)} bill of ${formatDate(bill.billDate)}: ${formatINR(amountToClear(ledger, bill.id))}`,
+          onClick: () => onPickBill(amountToClear(ledger, bill.id)),
+        },
+        el('span', { class: 'split-date' }, formatDate(bill.billDate).replace(/ \d{4}$/, '')),
+        el(
+          'span',
+          { class: 'split-text' },
+          el('span', { class: 'split-title' }, bill.billNumber ? `Bill ${bill.billNumber}` : 'Bill'),
+          el('span', { class: 'split-meta' }, `Due ${formatINR(row.dueBefore)}${row.applied > 0 ? ` · this pays ${formatINR(row.applied)}` : ''}`),
+        ),
+        outcome,
+      ),
+    );
+  });
+  const footer = plan.dueAfter > 0
+    ? `After this: ${plan.clearedCount ? `${plan.clearedCount} bill${plan.clearedCount === 1 ? '' : 's'} cleared, ` : ''}${formatINR(plan.dueAfter)} still due.`
+    : `After this: every bill cleared${plan.advance > 0 ? `, ${formatINR(plan.advance)} kept as advance` : ''}. 🎉`;
+  return el(
+    'div',
+    {},
+    el('ol', { class: 'split-list' }, rows),
+    el('p', { class: 'split-footer', 'aria-live': 'polite' }, footer),
+    el('p', { class: 'split-hint' }, 'Tap a bill to pay exactly up to it.'),
+  );
+}
+
+/* ---------- Finished: receipt + WhatsApp ---------- */
+
+function renderDone(view, ctx, { payment, ledgerBefore }) {
+  const plan = allocatePayment(ledgerBefore, payment.amount);
+  const contact = findSupplier(payment.supplierName);
+  const key = supplierKey(payment.supplierName);
+  const how = payment.mode === 'upi' ? `UPI${payment.upiApp && payment.upiApp !== 'any' ? ` · ${UPI_APP_NAMES[payment.upiApp]}` : ''}` : MODE_OPTIONS[payment.mode].label;
+  const result = plan.dueAfter > 0
+    ? `${plan.clearedCount ? `${plan.clearedCount} bill${plan.clearedCount === 1 ? '' : 's'} cleared. ` : ''}${formatINR(plan.dueAfter)} still due.`
+    : `All bills cleared${plan.advance > 0 ? `, ${formatINR(plan.advance)} kept as advance` : ''}.`;
+  view.replaceChildren(
+    el('p', { class: 'eyebrow' }, 'Jama · Payment'),
+    el('h1', { tabindex: '-1', class: 'display' }, 'Payment saved'),
+    el(
+      'section',
+      { class: 'receipt enter', 'aria-label': 'Payment receipt' },
+      stamp('paid'),
+      el('p', { class: 'receipt-amount' }, formatINR(payment.amount)),
+      el('p', { class: 'receipt-line' }, `to ${payment.supplierName}`),
+      el('p', { class: 'receipt-line muted' }, `${how} · ${formatDate(payment.date)}${payment.reference ? ` · Ref ${payment.reference}` : ''}`),
+      el('p', { class: 'receipt-result' }, result),
+    ),
+    el(
+      'section',
+      { class: 'panel stack enter', 'aria-labelledby': 'tell-heading' },
+      el('h2', { id: 'tell-heading' }, 'Tell the supplier'),
+      el(
+        'p',
+        { class: 'small muted' },
+        contact?.phone
+          ? `Opens your WhatsApp chat with ${formatMobile(contact.phone)}, message ready to send.`
+          : 'WhatsApp will ask which contact to send it to. Link their number on the supplier page to skip this next time.',
+      ),
+      el('div', { class: 'whatsapp-cta' }, whatsappLink(payment, 'hi', `Send to ${payment.supplierName} on WhatsApp`, contact?.phone ?? '')),
+      el(
+        'div',
+        { class: 'row' },
+        el('a', { class: 'button', href: `#/supplier/${encodeURIComponent(key)}` }, 'Done'),
+        el('a', { class: 'button ghost', href: '#/pay' }, 'Pay someone else'),
+      ),
+    ),
+  );
+  view.querySelector('h1').focus();
+  ctx.toast(`${formatINR(payment.amount)} to ${payment.supplierName} saved.`);
+}
+
+/** Writes the payment, then shows the receipt. */
+function savePayment(view, ctx, ledgers, details) {
+  const ledgerBefore = ledgers.find((ledger) => ledger.key === supplierKey(details.supplierName));
+  const note = [
+    details.mode === 'upi' ? `UPI${details.upiApp && details.upiApp !== 'any' ? ` via ${UPI_APP_NAMES[details.upiApp]}` : ''}` : '',
+    details.reference ? `Ref ${details.reference}` : '',
+    details.note,
+  ].filter(Boolean).join(' · ');
+  const result = addPayment({ supplierName: details.supplierName, amount: details.amount, date: details.date, mode: details.mode, note });
+  if (!result.ok) return result;
+  renderDone(view, ctx, { payment: { ...details, amount: result.record.amount }, ledgerBefore });
+  return result;
+}
+
+/* ---------- Back from the UPI app ---------- */
+
+function pendingPanel(view, ctx, ledgers, pending) {
+  const reference = el('input', {
+    type: 'text',
+    inputmode: 'numeric',
+    autocomplete: 'off',
+    maxlength: '22',
+    placeholder: 'Optional, e.g. 433512345678',
+  });
+  const error = el('p', { class: 'field-error', role: 'alert' });
+  const appName = pending.upiApp && pending.upiApp !== 'any' ? UPI_APP_NAMES[pending.upiApp] : 'your UPI app';
+  return el(
+    'section',
+    { class: 'panel pending-upi stack enter', 'aria-labelledby': 'pending-heading' },
+    el('p', { class: 'eyebrow' }, 'Waiting for UPI'),
+    el('h2', { id: 'pending-heading' }, `Did ${formatINR(pending.amount)} reach ${pending.supplierName}?`),
+    el('p', { class: 'small muted' }, `Finish the payment in ${appName}, then come back here. UPI apps don’t tell websites the result, so please confirm it yourself.`),
+    field({ label: 'UPI reference / UTR (from the success screen)', control: reference }),
+    error,
+    el(
+      'div',
+      { class: 'row' },
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'button',
+          onClick: () => {
+            const result = savePayment(view, ctx, ledgers, { ...pending, reference: cleanText(reference.value, 22).replace(/\s+/g, '') });
+            if (!result.ok) {
+              error.textContent = result.errors.join(' ');
+              return;
+            }
+            clearPendingUpi();
+          },
+        },
+        '✓ Yes, payment done',
+      ),
+      el('a', { class: 'button ghost', href: pending.url, rel: 'noopener' }, `Open ${appName} again`),
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'button ghost',
+          onClick: () => {
+            clearPendingUpi();
+            ctx.toast('Okay, nothing was saved.');
+            ctx.refresh();
+          },
+        },
+        'It failed / cancel',
+      ),
+    ),
+  );
+}
+
+/* ---------- The pay screen ---------- */
+
+export function renderPayment(view, ctx, params) {
+  const { bills, payments, suppliers } = getData();
+  const ledgers = buildLedgers(bills, payments, suppliers);
+  view.append(el('p', { class: 'eyebrow' }, 'Jama · Payment'), el('h1', { tabindex: '-1', class: 'display' }, 'Pay a supplier'));
+
+  const pending = getPendingUpi();
+  if (pending) view.append(pendingPanel(view, ctx, ledgers, pending));
+
+  if (!ledgers.length) {
+    view.append(el('section', { class: 'card' },
+      el('p', {}, 'Add a supplier or a bill first, then pay them from here.'),
+      el('a', { class: 'button', href: '#/add' }, 'Add a bill'),
+    ));
+    return;
+  }
+
+  const requested = params.get('supplier');
+  const selectedKey = ledgers.some((ledger) => ledger.key === requested)
+    ? requested
+    : ledgers.find((ledger) => ledger.balanceDue > 0)?.key ?? ledgers[0].key;
+  const requestedMode = PAYMENT_MODES.includes(params.get('mode')) ? params.get('mode') : null;
+  let upiApp = UPI_APPS.includes(params.get('app')) ? params.get('app') : 'any';
+
+  const supplier = el('select', { required: true },
+    ledgers.map((ledger) => el('option', { value: ledger.key, selected: ledger.key === selectedKey },
+      `${ledger.name}${ledger.balanceDue > 0 ? ` (owe ${formatINR(ledger.balanceDue)})` : ''}`)),
+  );
+  const amount = el('input', {
+    type: 'number', inputmode: 'decimal', min: '1', step: 'any', required: true, class: 'amount-input',
+    value: cleanAmount(params.get('amount')) ?? '',
+  });
+  const date = el('input', { type: 'date', required: true, value: todayISO(), max: todayISO() });
+  const note = el('input', { type: 'text', maxlength: '120', placeholder: 'e.g. Weekly payment, cheque no.' });
+  const split = el('div', { class: 'split', 'aria-live': 'polite' });
+  const quick = el('div', { class: 'quick-amounts', role: 'group', 'aria-label': 'Quick amounts' });
+  const errorBox = el('div', { class: 'error-list', role: 'alert', tabindex: '-1' });
+  const submit = el('button', { type: 'submit', class: 'button block pay-submit' });
+
+  /* Payment method: a big choice, preset when it was spoken. */
+  const modeInputs = PAYMENT_MODES.map((mode) =>
+    el('input', { type: 'radio', name: 'pay-mode', value: mode, class: 'visually-hidden', id: `pay-mode-${mode}`, checked: mode === requestedMode }),
+  );
+  const modeCards = el(
+    'fieldset',
+    { class: 'mode-choice' },
+    el('legend', {}, 'How are you paying?'),
+    el('div', { class: 'mode-grid' }, modeInputs.map((input) => {
+      const option = MODE_OPTIONS[input.value];
+      return el(
+        'label',
+        { class: 'mode-card', for: input.id },
+        input,
+        el('span', { class: 'mode-icon', 'aria-hidden': 'true' }, option.icon),
+        el('span', { class: 'mode-label' }, option.label),
+        option.hint ? el('span', { class: 'mode-hint' }, option.hint) : null,
+      );
+    })),
+  );
+  const selectedMode = () => modeInputs.find((input) => input.checked)?.value ?? null;
+
+  /* UPI details: which app, and the supplier's UPI ID. */
+  const upiId = el('input', { type: 'text', inputmode: 'email', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '80', placeholder: 'e.g. radharaman@okaxis' });
+  const upiNote = el('p', { class: 'field-hint', 'aria-live': 'polite' });
+  const appChips = el('div', { class: 'app-chips', role: 'radiogroup', 'aria-label': 'UPI app' });
+  const drawAppChips = () => appChips.replaceChildren(...UPI_APPS.map((app) =>
+    el('button', {
+      type: 'button',
+      class: `chip app-chip${app === upiApp ? ' is-selected' : ''}`,
+      role: 'radio',
+      'aria-checked': String(app === upiApp),
+      onClick: () => {
+        upiApp = app;
+        drawAppChips();
+        refresh();
+      },
+    }, UPI_APP_NAMES[app])));
+  const qrInput = el('input', {
+    type: 'file', accept: 'image/*', capture: 'environment', class: 'visually-hidden', tabindex: '-1',
+    onChange: async (event) => {
+      const [file] = event.target.files;
+      event.target.value = '';
+      if (!file) return;
+      try {
+        const codes = await new globalThis.BarcodeDetector({ formats: ['qr_code'] }).detect(await createImageBitmap(file));
+        const found = codes.map((code) => parseUpiQr(code.rawValue)).find(Boolean);
+        if (!found) {
+          upiNote.textContent = 'No UPI QR found in that photo. Try again closer, or type the UPI ID.';
+          return;
+        }
+        upiId.value = found.upi;
+        upiId.dataset.touched = '1';
+        upiNote.textContent = found.name ? `QR belongs to: ${found.name}` : 'UPI ID read from the QR.';
+        refresh();
+      } catch {
+        upiNote.textContent = 'Could not read the QR. Type the UPI ID instead.';
+      }
+    },
+  });
+  const upiBox = el(
+    'div',
+    { class: 'upi-box stack' },
+    el('p', { class: 'upi-box-title' }, 'Pay with'),
+    appChips,
+    field({ label: 'Supplier’s UPI ID', control: upiId }),
+    qrSupported()
+      ? el('button', { type: 'button', class: 'button ghost small', onClick: () => qrInput.click() }, '⌗ Scan their UPI QR')
+      : null,
+    qrInput,
+    upiNote,
+  );
+
+  const selectedLedger = () => ledgers.find((ledger) => ledger.key === supplier.value);
+
+  const refresh = () => {
+    const ledger = selectedLedger();
+    const value = cleanAmount(amount.value);
+    const mode = selectedMode();
+
+    split.replaceChildren(ledger ? splitRows(ledger, value, (pick) => {
+      amount.value = String(pick);
+      refresh();
+    }) : '');
+
+    const round = ledger && ledger.balanceDue > 0 ? Math.ceil(ledger.balanceDue / 500) * 500 : 0;
+    quick.replaceChildren(...(ledger && ledger.balanceDue > 0
+      ? [[`Full due ${formatINR(ledger.balanceDue)}`, ledger.balanceDue], ...(round !== ledger.balanceDue ? [[`Round ${formatINR(round)}`, round]] : [])]
+      : []).map(([label, sum]) => el('button', {
+      type: 'button',
+      class: 'chip',
+      onClick: () => {
+        amount.value = String(sum);
+        refresh();
+      },
+    }, label)));
+
+    upiBox.hidden = mode !== 'upi';
+    if (ledger && !upiId.dataset.touched) upiId.value = ledger.upi || '';
+
+    const money = value ? formatINR(value) : '';
+    submit.disabled = !ledger || !value || !mode;
+    submit.textContent = !mode
+      ? 'Choose cash or UPI above'
+      : mode === 'cash' ? `Cash given · save ${money}`
+        : mode === 'upi' ? `Pay ${money} with ${upiApp === 'any' ? 'UPI' : UPI_APP_NAMES[upiApp]}`
+          : `Save ${money} payment`;
+  };
+  upiId.addEventListener('input', () => {
+    upiId.dataset.touched = '1';
+  });
+
+  const startUpi = (ledger, value) => {
+    const id = normalizeUpiId(upiId.value);
+    if (!id) {
+      errorBox.replaceChildren(el('p', {}, 'Enter the supplier’s UPI ID (like name@okaxis), or scan their UPI QR.'));
+      upiId.focus();
+      return;
+    }
+    saveSupplier({ name: ledger.name, upi: id }); // remembered for next time
+    const url = upiPayUrl({ upi: id, name: ledger.name, amount: value, note: `Hisaab ${ledger.name}`.slice(0, 50), app: upiApp });
+    const pendingPayment = { supplierName: ledger.name, amount: value, date: date.value || todayISO(), mode: 'upi', upiApp, note: cleanText(note.value), url };
+    setPendingUpi(pendingPayment);
+    // Show "did it go through?" now, so it is waiting when they come back from the UPI app.
+    view.querySelector('.pending-upi')?.remove();
+    view.querySelector('h1').after(pendingPanel(view, ctx, ledgers, pendingPayment));
+    view.querySelector('.pending-upi')?.scrollIntoView?.({ block: 'start' });
+    el('a', { href: url, rel: 'noopener' }).click(); // Android opens the UPI app (or its app chooser)
+  };
+
+  const form = el(
+    'form',
+    {
+      class: 'card stack pay-form',
+      novalidate: true,
+      'aria-label': 'Payment details',
+      onInput: refresh,
+      onChange: refresh,
+      onSubmit: (event) => {
+        event.preventDefault();
+        errorBox.replaceChildren();
+        const ledger = selectedLedger();
+        const value = cleanAmount(amount.value);
+        const mode = selectedMode();
+        if (!ledger || !value || !mode) return;
+        if (mode === 'upi') {
+          startUpi(ledger, value);
+          return;
+        }
+        const result = savePayment(view, ctx, ledgers, {
+          supplierName: ledger.name, amount: value, date: date.value, mode, note: cleanText(note.value),
+        });
+        if (!result.ok) {
+          errorBox.replaceChildren(el('ul', {}, result.errors.map((error) => el('li', {}, error))));
+          errorBox.focus();
+        }
+      },
+    },
+    field({ label: 'Supplier', control: supplier }),
+    field({ label: 'Amount (₹)', control: amount }),
+    quick,
+    el('section', { class: 'split-section', 'aria-label': 'How this pays the bills' }, el('p', { class: 'split-heading' }, 'Bills it clears, oldest first'), split),
+    modeCards,
+    upiBox,
+    el(
+      'details',
+      { class: 'more-details' },
+      el('summary', {}, 'Date and note'),
+      el('div', { class: 'grid-2' }, field({ label: 'Date', control: date }), field({ label: 'Note (optional)', control: note })),
+    ),
+    errorBox,
+    submit,
+  );
+
+  view.append(form);
+  drawAppChips();
+  refresh();
+  if (params.get('voice') && !amount.value) amount.focus();
+}
