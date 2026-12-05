@@ -63,6 +63,38 @@ export async function signOutEverywhereOnThisPhone() {
   await storeSdk.clearIndexedDbPersistence(db).catch(() => {});
 }
 
+const DELETE_BATCH = 400;
+
+/**
+ * Deletes the signed-in user's whole khata from Firestore, then the account itself
+ * (Google Play requires in-app account deletion). Firebase refuses to delete an account
+ * whose sign-in is old, so on `auth/requires-recent-login` the user confirms with Google
+ * once more and we try again.
+ */
+export async function deleteAccountAndData(collections) {
+  const { authSdk, storeSdk, auth, db } = services;
+  const user = auth.currentUser;
+  if (!user) throw new Error('Not signed in.');
+
+  // Confirm the Google account first, so the data is not deleted and then the account refused.
+  const provider = new authSdk.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account', login_hint: user.email ?? '' });
+  await authSdk.reauthenticateWithPopup(user, provider);
+
+  for (const name of collections) {
+    const snapshot = await storeSdk.getDocs(storeSdk.collection(db, 'users', user.uid, name));
+    for (let start = 0; start < snapshot.docs.length; start += DELETE_BATCH) {
+      const batch = storeSdk.writeBatch(db);
+      for (const d of snapshot.docs.slice(start, start + DELETE_BATCH)) batch.delete(d.ref);
+      await batch.commit();
+    }
+  }
+  await storeSdk.deleteDoc(storeSdk.doc(db, 'users', user.uid));
+  await authSdk.deleteUser(user);
+  await storeSdk.terminate(db);
+  await storeSdk.clearIndexedDbPersistence(db).catch(() => {});
+}
+
 /** Plain-language messages for the Firebase errors a shopkeeper can actually hit. */
 export function authErrorMessage(error) {
   const messages = {

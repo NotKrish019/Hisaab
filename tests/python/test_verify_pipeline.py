@@ -181,3 +181,36 @@ def test_upside_down_photo_is_retried_turned_round():
     ocr = RotatingOcr(upright_shape=(100, 60), sideways_boxes=[])
     BillReader(ocr).read_image(np.full((100, 60, 3), 255, np.uint8))
     assert len(ocr.seen) == 2
+
+
+class ShakyOcr:
+    """First reading puts a wrong quantity on a line (as a tilt can); later readings are right."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self, image):
+        self.calls += 1
+        lines = classic_bill_lines()
+        if self.calls == 1:
+            return [replace(line, text="7") if line.text == "12" else line for line in lines]
+        return lines
+
+
+def test_a_bill_that_does_not_add_up_is_read_again_and_the_better_reading_kept():
+    ocr = ShakyOcr()
+    bill = BillReader(ocr).read_image(np.full((600, 900, 3), 255, np.uint8))
+    assert ocr.calls == 2  # one retry, then the bill adds up
+    assert bill["confidence"] == "high"
+    assert all(item["qty"] * item["rate"] == pytest.approx(item["amount"], abs=1) for item in bill["items"])
+
+
+def test_a_bill_that_never_adds_up_is_tried_at_most_three_times():
+    class AlwaysWrong(ShakyOcr):
+        def __call__(self, image):
+            self.calls += 1
+            return [replace(line, text="7") if line.text == "12" else line for line in classic_bill_lines()]
+
+    ocr = AlwaysWrong()
+    BillReader(ocr).read_image(np.full((600, 900, 3), 255, np.uint8))
+    assert ocr.calls == 3

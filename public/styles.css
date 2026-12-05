@@ -2304,3 +2304,20 @@ body.signed-out .app-header {
   background: var(--ink-2);
   line-height: 1.45;
 }
+
+/* ---------- Policy pages (privacy, account deletion) ---------- */
+.doc {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 32px 16px 64px;
+  line-height: 1.6;
+}
+.doc h2 {
+  margin-top: 28px;
+}
+.doc li + li {
+  margin-top: 6px;
+}
+.doc a {
+  color: inherit;
+}

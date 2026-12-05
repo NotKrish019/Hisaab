@@ -82,6 +82,32 @@ def is_sideways(quads: list) -> bool:
 
 
 GOOD_READ = 0.85  # mean OCR confidence of a page read the right way up
+RETRY_SCALES = (1.25, 0.8)  # second and third readings when the bill does not add up
+
+
+def trustworthy(bill, check) -> bool:
+    """Every item line multiplies out and the totals reconcile."""
+    every_line_checked = check.lines_checked == len(bill.items) > 0
+    return (
+        bill.total is not None
+        and every_line_checked
+        and check.lines_ok == check.lines_checked
+        and check.totals_reconcile is not False
+        and check.items_match_subtotal is not False
+    )
+
+
+def check_score(bill, check) -> float:
+    """How much of the bill's own arithmetic holds: used to choose between readings."""
+    lines = check.lines_ok / max(len(bill.items), 1)
+    return (
+        2.0 * lines
+        + 2.0 * (check.totals_reconcile is True)
+        + 1.0 * (check.items_match_subtotal is not False)
+        + 1.0 * (bill.total is not None)
+        + 0.5 * bool(bill.supplierName)
+        + 0.5 * bool(bill.billDate)
+    )
 
 
 class BillReader:
@@ -114,10 +140,30 @@ class BillReader:
                 break
         return best
 
-    def read_image(self, image: np.ndarray, profiles: Sequence[SupplierProfile] = ()) -> dict:
-        lines = self._read_upright(prepare_image(image))
+    def _parse(self, image: np.ndarray, profiles: Sequence[SupplierProfile]):
+        lines = self._read_upright(image)
         bill = parse_bill(build_rows(lines), profiles)
-        check = verify(bill, _mean_score(lines))
+        return bill, verify(bill, _mean_score(lines))
+
+    def read_image(self, image: np.ndarray, profiles: Sequence[SupplierProfile] = ()) -> dict:
+        """Reads a bill. If the bill's own arithmetic does not check out, the photo is read
+        again at another scale and the reading that passes more of the checks is kept.
+
+        On a curved or tilted page, rows can sit a few pixels apart, so a tiny change in
+        where the OCR draws its boxes moves a number into the wrong row. A second reading
+        draws different boxes; the self-check (qty x rate = amount, items vs totals) says
+        which reading is right. A bill that already adds up is read only once.
+        """
+        prepared = prepare_image(image)
+        bill, check = self._parse(prepared, profiles)
+        for scale in RETRY_SCALES:
+            if trustworthy(bill, check):
+                break
+            interpolation = cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA
+            retry = cv2.resize(prepared, None, fx=scale, fy=scale, interpolation=interpolation)
+            other, other_check = self._parse(retry, profiles)
+            if check_score(other, other_check) > check_score(bill, check):
+                bill, check = other, other_check
         return {
             "supplierName": bill.supplierName,
             "supplierGstin": bill.supplierGstin,

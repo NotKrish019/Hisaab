@@ -14,37 +14,46 @@ export const inPageCameraSupported = () =>
   typeof navigator.mediaDevices?.getUserMedia === 'function';
 
 /**
- * Starts the back camera in the given <video>. Resolves to
- * { capture(maxDimension) → canvas, stop() }.
+ * Starts the back camera in the given <video>. Resolves to { takePicture() → Blob, stop() }.
  */
 export async function startCamera(video) {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: false,
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } },
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } },
   });
   video.srcObject = stream;
   video.setAttribute('playsinline', '');
   video.muted = true;
   await video.play();
+  const [track] = stream.getVideoTracks();
 
   const stop = () => {
-    for (const track of stream.getTracks()) track.stop();
+    for (const each of stream.getTracks()) each.stop();
     video.srcObject = null;
   };
 
-  const capture = (maxDimension) => {
+  /** A full-resolution still where the phone supports it (sharper small print), else the video frame. */
+  const takePicture = async () => {
+    if (typeof globalThis.ImageCapture === 'function' && track) {
+      try {
+        return await new globalThis.ImageCapture(track).takePhoto();
+      } catch {
+        /* some phones refuse stills from a live stream: use the frame below */
+      }
+    }
     const width = video.videoWidth;
     const height = video.videoHeight;
     if (!width || !height) throw new Error('The camera is not ready yet. Please try again.');
-    const scale = Math.min(1, maxDimension / Math.max(width, height));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(width * scale);
-    canvas.height = Math.round(height * scale);
-    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-    return canvas;
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d').drawImage(video, 0, 0, width, height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.95));
+    if (!blob) throw new Error('Could not take the photo. Please try again.');
+    return blob;
   };
 
-  return { capture, stop };
+  return { takePicture, stop };
 }
 
 /** A short, plain message for a camera that would not start. */

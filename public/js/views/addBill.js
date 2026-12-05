@@ -1,7 +1,7 @@
 import { extractBill } from '../api.js';
 import { el } from '../dom.js';
 import { cameraErrorMessage, inPageCameraSupported, startCamera } from '../camera.js';
-import { canvasToImage, MAX_DIMENSION, prepareImage } from '../image.js';
+import { prepareImage } from '../image.js';
 import { applyItemMemory } from '../itemMemory.js';
 import { profilesForScan } from '../layoutLearning.js';
 import { supplierKey } from '../ledger.js';
@@ -87,13 +87,16 @@ export function renderAddBill(view, ctx) {
   const shutter = el('button', {
     type: 'button',
     class: 'button primary block',
-    onClick: () => {
+    onClick: async () => {
+      shutter.disabled = true;
       try {
-        const canvas = camera.capture(MAX_DIMENSION);
+        const photo = await camera.takePicture();
         closeCamera();
-        scanImage(() => canvasToImage(canvas));
+        scanImage(() => prepareImage(photo));
       } catch (error) {
         status.textContent = error.message;
+      } finally {
+        shutter.disabled = false;
       }
     },
   }, '◉ Take the photo');

@@ -117,6 +117,10 @@ def create_app(
             response.headers["Cache-Control"] = "public, max-age=3600" if settings.production else "no-cache"
         return response
 
+    @app.get("/.well-known/assetlinks.json")
+    async def asset_links() -> JSONResponse:
+        return JSONResponse(settings.asset_links)
+
     @app.get("/healthz")
     async def health() -> dict:
         return {"status": "ok"}

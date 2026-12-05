@@ -35,7 +35,7 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read: if isOwner(uid);
+      allow read, delete: if isOwner(uid); // delete: "Delete my account" in the app
       allow create, update: if isOwner(uid) && request.resource.data.keys().hasOnly(['provider', 'lastSignInAt']);
 
       match /bills/{billId} {

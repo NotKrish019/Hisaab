@@ -373,6 +373,16 @@ sideways, with other bills at the edge of the photo). Answers were checked by ha
 | Item lines (precision / recall) | 22% / 23% | **100% / 100%** |
 | Bills read perfectly | 20% | **80%** (the miss: a GSTIN and phone printed on a sharp fold the OCR cannot see) |
 
+**Photo size matters.** The same five bills, resized: with the self-checked second reading, every item line is
+read right from about 2,000 px up, so the app sends 2,400 px photos (about 1 MB) and its camera takes a
+full-resolution still.
+
+| Photo sent (long side) | Item lines right, before | With the second reading |
+|---|---|---|
+| 1,600 px (the old upload size) | 68% | **100%** |
+| 2,000 px | 91% | **100%** |
+| 2,400 px (the new upload size) | 96% | **100%** |
+
 What changed is written up in the knowledge bundle: [reading real bill photos](knowledge/rules/reading-real-photos.md),
 [Tally](knowledge/billing-software/tally.md) and [dot-matrix invoices](knowledge/billing-software/dot-matrix-invoice.md).
 Each format is also rebuilt with made-up names in [`tests/python/test_real_formats.py`](tests/python/test_real_formats.py).
@@ -428,8 +438,8 @@ flowchart LR
 ## Testing
 
 ```bash
-python -m pytest --cov            # 322 tests, 95% coverage (incl. a real-OCR end-to-end test)
-npm install && npm test           # 233 tests: ledger, checks, audit, layout learning, storage, sync, voice
+python -m pytest --cov            # 331 tests, 95% coverage (incl. a real-OCR end-to-end test)
+npm install && npm test           # 238 tests: ledger, checks, audit, layout learning, export, storage, sync, voice
 ruff check . && npx eslint .      # lint (both clean)
 ```
 

@@ -29,6 +29,29 @@ verified: { by: "process:hisaab-tests", at: "2026-11-29T00:00:00Z" }
   names spill), never from text columns on the right such as "GST 18%".
 * OCR reads the unit "Ml" after a number as "MI"; it is repaired ("100 MI" → "100 Ml").
 
+* **A header split in two by a curved page** ("S. | Qty. | Description" on one row, "HSN | Rate | … |
+  Amount" a few pixels lower): two neighbouring rows of header words that sit side by side, not
+  stacked, are one header.
+* **The halves of an item two rows apart**: a tilt can put another item's row between them; the
+  join looks one row ahead, or two when a complete item sits in between.
+* **A quantity that picked up a digit from the next row** ("22" for "2"): when qty × rate misses
+  the amount but amount ÷ rate is a whole number found in the quantity cell, that number is used.
+* A serial number read into the start of a name ("1. IK PRO …") is removed.
+
+# Reading twice when the bill does not add up
+
+On a curved or tilted page, rows can sit only a few pixels apart, so a tiny change in where the
+OCR draws its boxes moves a number into the wrong row. When a scan's own arithmetic fails (a line
+that does not multiply out, totals that do not reconcile), the photo is read again at 1.25× and
+then 0.8× its size, and the reading that passes more of the bill's checks is kept. A bill that
+adds up is read once.
+
+# Photo size
+
+Measured on the real bills: at 1,600 px on the long side about a third of the item lines were
+misread; from about 2,000 px, with the second reading, every line was right. The app sends
+2,400 px JPEGs (about 1 MB), and its camera takes a full-resolution still where the phone allows.
+
 # The totals
 
 * Neighbouring label words are one label ("Less:" + "ROUND OFF").

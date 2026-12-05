@@ -1,5 +1,7 @@
-export const MAX_DIMENSION = 1600;
-const JPEG_QUALITY = 0.85;
+// Measured on real supplier bills: below ~2,000 px the small item text starts to be
+// misread; 2,400 px at this quality reads every item line and is about 1 MB to upload.
+export const MAX_DIMENSION = 2400;
+const JPEG_QUALITY = 0.88;
 
 function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
@@ -11,8 +13,8 @@ function blobToBase64(blob) {
 }
 
 /**
- * Shrinks a phone photo (often 4-12 MB) to a sharp ~300 KB JPEG before upload.
- * Saves the shopkeeper's mobile data and makes scanning faster.
+ * Shrinks a phone photo (often 4-12 MB) to a sharp ~1 MB JPEG before upload: small enough
+ * for mobile data, large enough that the OCR reads every item line.
  */
 export async function prepareImage(file) {
   if (!file || !file.type.startsWith('image/')) throw new Error('Please choose a photo of the bill.');

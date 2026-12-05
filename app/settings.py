@@ -23,6 +23,22 @@ def _model_name(env: dict[str, str], name: str, default: str) -> str:
     return value if value in _WHISPER_SIZES else default
 
 
+_PACKAGE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+_FINGERPRINT = re.compile(r"^([0-9A-F]{2}:){31}[0-9A-F]{2}$")
+
+
+def _package(env: dict[str, str], name: str) -> str:
+    """An Android application id such as in.hisaab.app, else empty."""
+    value = env.get(name, "").strip()
+    return value if _PACKAGE.match(value) else ""
+
+
+def _fingerprints(env: dict[str, str], name: str) -> tuple[str, ...]:
+    """SHA-256 signing-certificate fingerprints, comma separated (upload key and Play's app-signing key)."""
+    values = (part.strip().upper() for part in env.get(name, "").split(","))
+    return tuple(value for value in values if _FINGERPRINT.match(value))
+
+
 _SAFE_TOKEN = re.compile(r"^[A-Za-z0-9._:-]{1,200}$")
 
 
@@ -53,6 +69,25 @@ class Settings:
     firebase_project_id: str = ""
     firebase_app_id: str = ""
     firebase_messaging_sender_id: str = ""
+    # Android app (Trusted Web Activity) that may open this site full-screen, without a URL bar.
+    android_package: str = ""
+    android_cert_fingerprints: tuple[str, ...] = ()
+
+    @property
+    def asset_links(self) -> list[dict]:
+        """Digital Asset Links statement proving the Play Store app and this site belong together."""
+        if not (self.android_package and self.android_cert_fingerprints):
+            return []
+        return [
+            {
+                "relation": ["delegate_permission/common.handle_all_urls"],
+                "target": {
+                    "namespace": "android_app",
+                    "package_name": self.android_package,
+                    "sha256_cert_fingerprints": list(self.android_cert_fingerprints),
+                },
+            }
+        ]
 
     @property
     def firebase_web_config(self) -> dict | None:
@@ -84,4 +119,6 @@ class Settings:
             firebase_project_id=_token(env, "FIREBASE_PROJECT_ID"),
             firebase_app_id=_token(env, "FIREBASE_APP_ID"),
             firebase_messaging_sender_id=_token(env, "FIREBASE_MESSAGING_SENDER_ID"),
+            android_package=_package(env, "ANDROID_PACKAGE"),
+            android_cert_fingerprints=_fingerprints(env, "ANDROID_CERT_SHA256"),
         )

@@ -10,7 +10,7 @@
 import { firebaseServices } from './firebase.js';
 import { getData, mergeData, onStoreChange, setCollection, takeUnclaimedData, useAccount } from './store.js';
 
-const COLLECTIONS = ['bills', 'payments', 'suppliers'];
+export const COLLECTIONS = ['bills', 'payments', 'suppliers'];
 const BATCH_LIMIT = 400; // Firestore allows 500 writes per batch
 const docId = (collection, record) => (collection === 'suppliers' ? record.key : record.id);
 

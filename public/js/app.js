@@ -1,9 +1,10 @@
 import { fetchStatus, setTokenProvider } from './api.js';
-import { startSync, stopSync } from './cloud.js';
+import { COLLECTIONS, startSync, stopSync } from './cloud.js';
 import { el } from './dom.js';
-import { idToken, initFirebase, signOutEverywhereOnThisPhone, watchUser } from './firebase.js';
+import { deleteAccountAndData, idToken, initFirebase, signOutEverywhereOnThisPhone, watchUser } from './firebase.js';
 import { riseWords, transition } from './motion.js';
 import { forgetAccount, getPendingUpi, loadStore } from './store.js';
+import { renderAccount } from './views/account.js';
 import { renderAddBill } from './views/addBill.js';
 import { renderAudit } from './views/audit.js';
 import { renderHome } from './views/home.js';
@@ -17,6 +18,7 @@ const TOAST_MS = 3500;
 const routes = [
   { pattern: /^\/?$/, tab: 'home', depth: 0, title: 'Suppliers', render: (view, ctx) => renderHome(view, ctx) },
   { pattern: /^\/add$/, tab: 'add', depth: 1, title: 'Add a bill', render: (view, ctx) => renderAddBill(view, ctx) },
+  { pattern: /^\/account$/, tab: 'home', depth: 1, title: 'Account', render: (view, ctx) => renderAccount(view, ctx) },
   { pattern: /^\/audit$/, tab: 'home', depth: 1, title: 'Hisaab audit', render: (view, ctx) => renderAudit(view, ctx) },
   {
     pattern: /^\/pay$/,
@@ -129,18 +131,32 @@ function showAccount(user) {
       ? el('img', { src: user.photoURL, alt: '', referrerpolicy: 'no-referrer' })
       : el('span', { 'aria-hidden': 'true' }, initial),
   );
-  accountButton.setAttribute('aria-label', `Account: ${label}. Sign out`);
+  accountButton.setAttribute('aria-label', `Account and settings: ${label}`);
   accountButton.title = label;
   accountButton.hidden = false;
-  accountButton.onclick = async () => {
-    const question = `Signed in as ${label}.\n\nSign out of Hisaab on this phone? Your khata stays safe in your account.`;
-    // eslint-disable-next-line no-alert -- native confirm is keyboard and screen-reader friendly.
-    if (!window.confirm(question)) return;
-    stopSync();
-    forgetAccount();
-    await signOutEverywhereOnThisPhone().catch(() => {});
-    location.replace('/');
+  accountButton.onclick = () => ctx.navigate('#/account');
+  ctx.account = {
+    user,
+    async signOut() {
+      stopSync();
+      forgetAccount();
+      await signOutEverywhereOnThisPhone().catch(() => {});
+      location.replace('/');
+    },
+    async deleteAccount() {
+      stopSync();
+      await deleteAccountAndData(COLLECTIONS);
+      forgetAccount();
+    },
   };
+}
+
+/** Without sign-in, the same button opens settings (export, privacy, delete data). */
+function showSettingsButton() {
+  accountButton.replaceChildren(el('span', { 'aria-hidden': 'true' }, '⚙'));
+  accountButton.setAttribute('aria-label', 'Settings');
+  accountButton.hidden = false;
+  accountButton.onclick = () => ctx.navigate('#/account');
 }
 
 const AUTH_CONFIG_KEY = 'hisaab:auth-config:v1';
@@ -171,6 +187,7 @@ async function start() {
 
   const authConfig = authConfigFrom(status);
   if (!authConfig) {
+    showSettingsButton();
     openApp(); // sign-in not set up: the khata lives on this phone only
     return;
   }
@@ -195,6 +212,7 @@ async function start() {
   watchUser(async (user) => {
     if (!user) {
       stopSync();
+      ctx.account = null;
       accountButton.hidden = true;
       document.body.classList.add('signed-out');
       document.title = 'Sign in · Hisaab';

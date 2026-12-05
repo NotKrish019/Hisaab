@@ -372,3 +372,58 @@ def test_table_cells_with_units_and_percent_signs():
 def test_dotted_phone_numbers():
     assert find_mobile("PHONE : 895.000.1234") == "918950001234"
     assert find_mobile("Total 1,234.56") is None
+
+
+def test_a_header_split_by_a_curved_page_is_joined():
+    rows = [
+        (10, [("SUPPLIER NAME", 300, 30)]),
+        (100, [("S.", 20, 20), ("Qty.", 60, 20), ("Description of Goods", 120, 20)]),
+        (108, [("HSN", 420, 20), ("Rate", 500, 20), ("N.RATE", 580, 20), ("Amount", 700, 20)]),
+        (
+            140,
+            [
+                ("1.", 20, 20),
+                ("2", 70, 20),
+                ("SOAP 100G", 120, 20),
+                ("3401", 420, 20),
+                ("100.00", 500, 20),
+                ("55.00", 580, 20),
+                ("110.00", 700, 20),
+            ],
+        ),
+        (180, [("Grand Total", 500, 20), ("110.00", 700, 20)]),
+    ]
+    bill = parse(lines_from(rows))
+    [item] = bill.items
+    assert (item["qty"], item["rate"], item["mrp"], item["amount"]) == (2, 55, 100, 110)
+
+
+def test_halves_of_an_item_two_rows_apart_are_joined():
+    """A tilt put a complete item's row between the two halves of another."""
+    rows = [
+        (10, [("SUPPLIER NAME", 300, 30)]),
+        (100, [("Item", 60, 20), ("Qty", 400, 20), ("Rate", 500, 20), ("Disc %", 600, 20), ("Amount", 700, 20)]),
+        (130, [("Face Serum 30 Ml", 60, 20), ("3", 400, 20), ("177.97", 500, 20)]),
+        (150, [("Orio Elite 100 Ml", 60, 20), ("1", 400, 20), ("338.99", 500, 20), ("338.99", 700, 20)]),
+        (170, [("P.R", 60, 20), ("2%", 600, 20), ("523.23", 700, 20)]),
+        (210, [("Total", 500, 20), ("862.22", 700, 20)]),
+    ]
+    bill = parse(lines_from(rows))
+    assert [(i["name"], i["qty"], i["amount"]) for i in bill.items] == [
+        ("Face Serum 30 Ml P.R", 3, 523.23),
+        ("Orio Elite 100 Ml", 1, 338.99),
+    ]
+
+
+def test_a_quantity_that_picked_up_a_digit_from_the_next_row_is_repaired():
+    rows = [
+        (10, [("SUPPLIER NAME", 300, 30)]),
+        (100, [("S.No", 20, 20), ("Item", 60, 20), ("Qty", 400, 20), ("Rate", 500, 20), ("Amount", 700, 20)]),
+        (
+            130,
+            [("1.", 20, 20), ("FYC BLEACH 270 GM", 60, 20), ("22", 400, 20), ("274.45", 500, 20), ("548.90", 700, 20)],
+        ),
+        (170, [("Total", 500, 20), ("548.90", 700, 20)]),
+    ]
+    [item] = parse(lines_from(rows)).items
+    assert (item["name"], item["qty"]) == ("FYC BLEACH 270 GM", 2)  # 548.90 / 274.45 = 2, and "2" is in "22"

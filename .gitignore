@@ -16,3 +16,13 @@ __pycache__/
 # Local HTTPS certificate for testing on a phone over Wi-Fi.
 .devcert/
 .coverage
+
+# Android release signing: never commit keys
+*.keystore
+*.jks
+android/app/
+android/build/
+android/.gradle/
+android/*.apk
+android/*.aab
+android/*.idsig

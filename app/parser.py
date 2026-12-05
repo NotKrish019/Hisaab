@@ -105,6 +105,32 @@ def _header_kinds(header: Row, overrides: dict[str, str] | None = None) -> list[
     return raw
 
 
+def _core_columns(row: Row) -> set[str]:
+    return {classify_header(box.text) for box in row.boxes} & _CORE_COLUMNS
+
+
+def join_split_header(rows: list[Row]) -> list[Row]:
+    """A curved page can split the table header into two rows: "S. | Qty. | Description"
+    on one and "HSN | Rate | N.RATE | ... | Amount" a few pixels lower. Two neighbouring
+    rows of header words, side by side rather than stacked, are one header."""
+    for index in range(len(rows) - 1):
+        first, second = rows[index], rows[index + 1]
+        if len(_core_columns(first)) >= 3 or len(_core_columns(second)) >= 3:
+            return rows  # a whole header row exists: nothing to join
+        both = first.boxes + second.boxes
+        if any(numbers_in(b.text) for b in both) or not (_core_columns(first) and _core_columns(second)):
+            continue
+        side_by_side = max(b.x1 for b in first.boxes) <= min(b.x0 for b in second.boxes) or max(
+            b.x1 for b in second.boxes
+        ) <= min(b.x0 for b in first.boxes)
+        height = max(1.0, sorted(b.height for b in both)[len(both) // 2])
+        gap = min(b.y0 for b in second.boxes) - max(b.y1 for b in first.boxes)
+        if side_by_side and gap < 1.5 * height and len(_core_columns(first) | _core_columns(second)) >= 3:
+            joined = Row(sorted(both, key=lambda b: b.x0))
+            return [*rows[:index], joined, *rows[index + 2 :]]
+    return rows
+
+
 def find_header(rows: list[Row]) -> int | None:
     """Index of the item-table header row: the first row naming 3+ core columns."""
     fallback = None
@@ -244,6 +270,7 @@ def parse_items(rows: list[Row], columns: list[Column] | None, layout_lines: lis
             qty_texts = cells.get("qty", [])
             qty = _first_number(qty_texts)
             unit_text = " ".join(cells.get("unit", []) + qty_texts)
+            qty = _repair_qty(qty, rate, amount, qty_texts)
             qty, rate = _complete_line(qty, rate, amount)
             extra = _price_details(cells, qty, rate, amount)
         else:
@@ -256,6 +283,7 @@ def parse_items(rows: list[Row], columns: list[Column] | None, layout_lines: lis
             unit_text = row.text
 
         name = _ML_SLIP.sub(r"\1Ml", " ".join(part.strip() for part in name_parts)).strip(" .:-")
+        name = _SERIAL_PREFIX.sub("", name)  # "1. IK PRO HAIR ...": the S.No. read into the name
         if name and amount is None and rate is None and qty is None:
             # A wrapped description line continues the previous item.
             if previous_was_item and items and len(name) <= 40:
@@ -282,6 +310,7 @@ def parse_items(rows: list[Row], columns: list[Column] | None, layout_lines: lis
     return items
 
 
+_SERIAL_PREFIX = re.compile(r"^\d{1,3}[.)]\s+(?=[A-Za-z])")
 # OCR reads the unit "Ml" after a number as "MI" ("Orio Elite 100 MI").
 _ML_SLIP = re.compile(r"(?<=\d)(\s?)MI\b")
 _FREE = re.compile(r"\bfree\b", re.I)
@@ -320,31 +349,44 @@ def merge_split_rows(rows: list[Row], columns: list[Column]) -> list[Row]:
     their numbers sit in different columns, so two real items are never joined.
     """
     merged: list[Row] = []
-    index = 0
-    while index < len(rows):
-        row = rows[index]
-        if index + 1 < len(rows):
-            following = rows[index + 1]
-            kinds, has_name = _line_fields(row, columns)
-            next_kinds, next_has_name = _line_fields(following, columns)
-            height = max(1.0, sorted(b.height for b in row.boxes)[len(row.boxes) // 2])
-            close = following.boxes and min(b.y0 for b in following.boxes) - max(b.y1 for b in row.boxes) < 1.5 * height
-            if (
-                close
-                and kinds
-                and next_kinds
-                and not kinds & next_kinds
-                and not _complete(kinds)
-                and not _complete(next_kinds)
-                and (has_name or next_has_name)
-                and _complete(kinds | next_kinds)
-            ):
-                merged.append(Row(sorted(row.boxes + following.boxes, key=lambda b: b.x0)))
-                index += 2
-                continue
-        merged.append(row)
-        index += 1
+    used: set[int] = set()
+    for index, row in enumerate(rows):
+        if index in used:
+            continue
+        kinds, has_name = _line_fields(row, columns)
+        partner = None
+        if kinds and not _complete(kinds):
+            # Look one row ahead, or two when a complete item sits in between (a tilt can
+            # put another item's row between the halves).
+            for ahead in (index + 1, index + 2):
+                if ahead >= len(rows) or ahead in used:
+                    break
+                other = rows[ahead]
+                other_kinds, other_has_name = _line_fields(other, columns)
+                if (
+                    other_kinds
+                    and _close_rows(row, other, ahead - index)
+                    and not kinds & other_kinds
+                    and not _complete(other_kinds)
+                    and (has_name or other_has_name)
+                    and _complete(kinds | other_kinds)
+                ):
+                    partner = ahead
+                    break
+                if not _complete(other_kinds):
+                    break  # only skip over a complete item
+        if partner is None:
+            merged.append(row)
+            continue
+        used.add(partner)
+        merged.append(Row(sorted(row.boxes + rows[partner].boxes, key=lambda b: b.x0)))
     return merged
+
+
+def _close_rows(row: Row, other: Row, distance: int) -> bool:
+    height = max(1.0, sorted(b.height for b in row.boxes)[len(row.boxes) // 2])
+    gap = min(b.y0 for b in other.boxes) - max(b.y1 for b in row.boxes)
+    return gap < (1.5 + 1.5 * (distance - 1)) * height
 
 
 def complete_header(header: Row, body: list[Row]) -> tuple[Row, list[Row]]:
@@ -421,6 +463,18 @@ def _place_boxes(row: Row, columns: list[Column]) -> list[tuple[int | None, Box]
 
 def _whole(value: float) -> bool:
     return value >= 1 and abs(value - round(value)) < 0.02
+
+
+def _repair_qty(qty: float | None, rate: float | None, amount: float | None, texts: list[str]) -> float | None:
+    """When qty × rate misses the amount but amount ÷ rate is a whole number that appears in
+    the quantity cell, the cell picked up a digit from the next row ("22" for "2")."""
+    if qty is None or not rate or not amount or abs(qty * rate - amount) <= 1:
+        return qty
+    guess = amount / rate
+    digits = re.sub(r"\D", "", " ".join(texts))
+    if _whole(guess) and str(round(guess)) in digits:
+        return float(round(guess))
+    return qty
 
 
 def _complete_line(qty: float | None, rate: float | None, amount: float | None):
@@ -799,6 +853,7 @@ def parse_bill(rows: list[Row], profiles: Sequence[SupplierProfile] = ()) -> Par
         bill.notes.append("No text was found. Please retake the photo in better light.")
         return bill
 
+    rows = join_split_header(rows)
     header_index = find_header(rows)
     if header_index is None and profiles:
         # Headers no vocabulary knows: find the table with this supplier's saved format.
