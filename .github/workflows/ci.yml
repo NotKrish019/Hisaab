@@ -56,6 +56,6 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: npm ci
-      - run: npx playwright install chromium
+      - run: npx playwright install --with-deps chromium
       - run: pip install -r requirements-dev.txt
       - run: npm run test:e2e

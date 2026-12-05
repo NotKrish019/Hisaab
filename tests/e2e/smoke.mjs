@@ -40,14 +40,15 @@ async function waitForServer(url, timeoutMs = 15000) {
 }
 
 async function launchBrowser() {
+  let lastError;
   for (const options of [{ headless: true }, { headless: true, channel: 'chrome' }, { headless: true, channel: 'msedge' }]) {
     try {
       return await chromium.launch(options);
-    } catch {
-      /* try next available browser channel */
+    } catch (error) {
+      lastError = error;
     }
   }
-  throw new Error('Could not launch Chromium, Chrome, or Edge.');
+  throw new Error(`Could not launch Chromium, Chrome, or Edge: ${lastError?.message ?? 'unknown error'}`);
 }
 
 async function assertNoAxeViolations(page, screenName) {
