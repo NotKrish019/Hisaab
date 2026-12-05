@@ -53,7 +53,7 @@ describe('supplier message', () => {
   it('writes the WhatsApp note in Hinglish or English', async () => {
     const { paymentMessage } = await import('../../public/js/views/components.js');
     const payment = { supplierName: 'Glamour Cosmetics', amount: 10000, mode: 'upi', date: '2026-11-29' };
-    assert.equal(paymentMessage(payment, 'hi'), 'Namaste Glamour Cosmetics ji, 29 Nov ko ₹10,000 UPI se aapke account mein bheje hain. Kripya hisaab mein jama kar lijiye. 🙏');
+    assert.equal(paymentMessage(payment, 'hi'), 'Namaste Glamour Cosmetics ji, 29 Nov ko ₹10,000 UPI se aapke account mein bheje hain. Kripya hisaab mein jama kar lijiye.');
     assert.equal(paymentMessage(payment, 'en'), 'Hello Glamour Cosmetics, I have paid ₹10,000 by UPI to your account on 29 Nov. Please update your ledger. Thank you.');
     assert.match(paymentMessage({ ...payment, reference: '433512345678' }, 'hi'), /\(UPI Ref: 433512345678\)/);
     assert.match(paymentMessage({ ...payment, mode: 'cash' }, 'hi'), /₹10,000 nakad diye hain\./);

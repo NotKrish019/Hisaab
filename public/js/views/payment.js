@@ -8,7 +8,7 @@
  * Either way, a WhatsApp message to the supplier is one tap away.
  */
 import { UPI_APP_NAMES, formatMobile, normalizeUpiId, parseUpiQr, upiPayUrl } from '../contacts.js';
-import { el, field } from '../dom.js';
+import { el, field, svgIcon } from '../dom.js';
 import { formatDate, formatINR, todayISO } from '../format.js';
 import { t } from '../i18n.js';
 import { allocatePayment, amountToClear, buildLedgers, supplierKey } from '../ledger.js';
@@ -19,10 +19,26 @@ import { PAYMENT_MODES, cleanAmount, cleanText } from '../validate.js';
 import { stamp, whatsappLink } from './components.js';
 
 const MODE_OPTIONS = {
-  cash: { icon: '💵', label: 'Cash', hint: 'Handed over in person' },
-  upi: { icon: '📱', label: 'UPI', hint: 'PhonePe, Google Pay, Paytm…' },
-  cheque: { icon: '🧾', label: 'Cheque', hint: '' },
-  bank: { icon: '🏦', label: 'Bank transfer', hint: 'NEFT / IMPS' },
+  cash: {
+    paths: ['M3 7h18v10H3z', 'M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', 'M6 10h.01M18 14h.01'],
+    label: 'Cash',
+    hint: 'Handed over in person',
+  },
+  upi: {
+    paths: ['M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M10 17h4'],
+    label: 'UPI',
+    hint: 'PhonePe, Google Pay, Paytm…',
+  },
+  cheque: {
+    paths: ['M4 6h16v12H4z', 'M8 10h8', 'M8 14h5'],
+    label: 'Cheque',
+    hint: '',
+  },
+  bank: {
+    paths: ['M3 10h18', 'M5 10v8', 'M9 10v8', 'M15 10v8', 'M19 10v8', 'M2 20h20', 'M12 3l9 5H3z'],
+    label: 'Bank transfer',
+    hint: 'NEFT / IMPS',
+  },
 };
 const UPI_APPS = Object.keys(UPI_APP_NAMES);
 const qrSupported = () => typeof globalThis.BarcodeDetector === 'function';
@@ -71,7 +87,7 @@ function splitRows(ledger, amount, onPickBill) {
   });
   const footer = plan.dueAfter > 0
     ? `After this: ${plan.clearedCount ? `${plan.clearedCount} bill${plan.clearedCount === 1 ? '' : 's'} cleared, ` : ''}${formatINR(plan.dueAfter)} still due.`
-    : `After this: every bill cleared${plan.advance > 0 ? `, ${formatINR(plan.advance)} kept as advance` : ''}. 🎉`;
+    : `After this: every bill cleared${plan.advance > 0 ? `, ${formatINR(plan.advance)} kept as advance` : ''}.`;
   return el(
     'div',
     {},
@@ -252,7 +268,7 @@ export function renderPayment(view, ctx, params) {
         'label',
         { class: 'mode-card', for: input.id },
         input,
-        el('span', { class: 'mode-icon', 'aria-hidden': 'true' }, option.icon),
+        el('span', { class: 'mode-icon', 'aria-hidden': 'true' }, svgIcon(option.paths)),
         el('span', { class: 'mode-label' }, option.label),
         option.hint ? el('span', { class: 'mode-hint' }, option.hint) : null,
       );
@@ -316,7 +332,7 @@ export function renderPayment(view, ctx, params) {
     appChips,
     field({ label: 'Supplier’s UPI ID', control: upiId }),
     qrSupported()
-      ? el('button', { type: 'button', class: 'button ghost small', onClick: () => qrInput.click() }, '⌗ Scan their UPI QR')
+      ? el('button', { type: 'button', class: 'button ghost small', onClick: () => qrInput.click() }, 'Scan their UPI QR')
       : null,
     qrInput,
     upiNote,

@@ -285,6 +285,23 @@ def create_app(
     return app
 
 
+def _load_env_file(path: Path) -> None:
+    """Loads KEY=VALUE lines from a local .env file without overwriting real environment vars."""
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        if key:
+            os.environ.setdefault(key, value)
+
+
 def create_production_app() -> FastAPI:
     """Entry point for uvicorn: loads the OCR, speech, and TTS models once at startup."""
     from app.ocr import RapidOcrEngine
@@ -293,6 +310,7 @@ def create_production_app() -> FastAPI:
     from app.voice import load_whisper
 
     logging.basicConfig(level=logging.INFO)
+    _load_env_file(Path(".env"))
     settings = Settings.from_env()
 
     @asynccontextmanager

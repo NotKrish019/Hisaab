@@ -4,7 +4,7 @@
  */
 import { paymentSummary, previewPayment } from '../assistant.js';
 import { formatMobile } from '../contacts.js';
-import { el, field } from '../dom.js';
+import { el, field, svgIcon } from '../dom.js';
 import { formatINR, todayISO } from '../format.js';
 import { supplierKey } from '../ledger.js';
 import { prefetchSpeech, speak } from '../speech.js';
@@ -15,7 +15,7 @@ import { phoneField, whatsappLink } from './components.js';
 const CHECK_LABELS = {
   checking: 'Double-checking with a closer listen…',
   confirmed: '✓ Double-checked',
-  corrected: '✎ Corrected after a closer listen',
+  corrected: 'Corrected after a closer listen',
 };
 
 export function draftFrom(understood) {
@@ -315,7 +315,11 @@ export function renderChatMessage(message, ctx, ledgers, hooks) {
               'aria-pressed': 'false',
               onClick: (event) => speak(message.text, message.language, { ttsEnabled: ctx.ttsEnabled, button: event.currentTarget }),
             },
-            '🔊',
+            svgIcon([
+              'M11 5L6 9H3v6h3l5 4z',
+              'M15.5 8.5a5 5 0 0 1 0 7',
+              'M18 6a8.5 8.5 0 0 1 0 12',
+            ]),
           )
         : null,
     ),

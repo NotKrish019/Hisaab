@@ -77,7 +77,7 @@ export function paymentMessage({ supplierName, amount, mode, date, reference = '
     const how = mode === 'upi'
       ? `UPI se aapke account mein bheje hain${ref}`
       : mode === 'cash' ? 'nakad diye hain' : `${MODE_WORDS.hi[mode] ?? ''} bheje hain`;
-    return `Namaste ${supplierName} ji, ${when} ko ${formatINR(amount)} ${how}. Kripya hisaab mein jama kar lijiye. 🙏`;
+    return `Namaste ${supplierName} ji, ${when} ko ${formatINR(amount)} ${how}. Kripya hisaab mein jama kar lijiye.`;
   }
   const how = mode === 'upi' ? `by UPI to your account${ref}` : MODE_WORDS.en[mode] ?? '';
   return `Hello ${supplierName}, I have paid ${formatINR(amount)} ${how} on ${when}. Please update your ledger. Thank you.`;
@@ -136,7 +136,7 @@ export function phoneField({ value = '', onPicked = () => {}, label = 'WhatsApp 
             }
           },
         },
-        '📇 Pick from contacts',
+        'Pick from contacts',
       )
     : null;
   const wrap = el('div', { class: 'phone-field' }, field({ label, control: input }), pick, note);

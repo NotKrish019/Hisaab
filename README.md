@@ -500,7 +500,7 @@ python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt   # Wi
 uvicorn --factory app.main:create_production_app --port 8080
 # open http://localhost:8080 and tap "Try a sample shop"
 ```
-Without the `FIREBASE_*` variables Hisaab runs without sign-in and keeps data on the phone only.
+Without the `FIREBASE_*` variables Hisaab runs locally without sign-in and keeps data on the phone only (in `APP_ENV=production`, pass `ALLOW_ANONYMOUS=true` if deploying a public demo without Firebase Auth).
 
 ### Sign-in setup (Firebase, free Spark plan)
 1. Create a project at [console.firebase.google.com](https://console.firebase.google.com), add a **Web app**, and put its config in the environment (see [`.env.example`](.env.example)).
@@ -510,9 +510,9 @@ Without the `FIREBASE_*` variables Hisaab runs without sign-in and keeps data on
 
 ## Deploy (Google Cloud Run)
 ```bash
-gcloud run deploy hisaab --source . --region asia-south1 --memory 4Gi --cpu 4 --concurrency 4 \
-  --max-instances 2 --allow-unauthenticated \
-  --set-env-vars FIREBASE_API_KEY=...,FIREBASE_AUTH_DOMAIN=...,FIREBASE_PROJECT_ID=...,FIREBASE_APP_ID=...
+gcloud run deploy hisaab --source . --region asia-south1 --memory 4Gi --cpu 2 --cpu-boost --concurrency 4 \
+  --max-instances 2 --timeout 300 --allow-unauthenticated \
+  --set-env-vars ALLOW_ANONYMOUS=true
 ```
-OCR and Whisper models are downloaded during the image build, so the repo stays small and cold starts need no downloads.
+Or pass `FIREBASE_API_KEY=...` (without `ALLOW_ANONYMOUS=true`) for Google sign-in + multi-device Firestore sync; see [docs/DEPLOY.md](docs/DEPLOY.md). OCR, Whisper, and Kokoro TTS models are downloaded during the image build, so the repo stays small and cold starts need no downloads.
 To save memory, set `VOICE_ACCURATE_MODEL=` (empty) to run voice with the fast model only.

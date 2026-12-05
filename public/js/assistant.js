@@ -70,7 +70,7 @@ export function answer(understood, ledgers) {
     }
     case 'week_due':
     case 'total_due':
-      if (!due.length) return hi ? 'Kisi ka kuch baaki nahi hai. 🎉' : 'Nothing is due to anyone. 🎉';
+      if (!due.length) return hi ? 'Kisi ka kuch baaki nahi hai.' : 'Nothing is due to anyone.';
       return hi
         ? `Kul ${formatINR(totalDue)} dena hai, ${due.length} supplier ko: ${list(due)}.`
         : `You owe ${formatINR(totalDue)} to ${due.length} supplier${due.length === 1 ? '' : 's'}: ${list(due)}.`;

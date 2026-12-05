@@ -73,7 +73,7 @@ function billEntry(bill, allBills, allPayments, ctx) {
           { class: 'entry-meta' },
           `${bill.items.length} item${bill.items.length === 1 ? '' : 's'}`,
           bill.status === 'partial' ? ` · ${formatINR(bill.dueAmount)} due` : '',
-          flagged ? el('span', { class: 'flag' }, ' · ⚠ check') : null,
+          flagged ? el('span', { class: 'flag' }, ' · Check') : null,
         ),
       ),
       el('span', { class: 'entry-amount' }, formatINR(bill.total)),

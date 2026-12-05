@@ -1527,14 +1527,25 @@ html[data-nav='back']::view-transition-new(root) {
 .speak-button {
   position: relative;
   flex: none;
+  display: grid;
+  place-items: center;
   width: 44px;
   height: 44px;
   margin: -6px -6px -6px auto;
   border: 0;
   border-radius: 50%;
   background: transparent;
+  color: var(--gold-light);
   cursor: pointer;
-  font-size: 1.1rem;
+}
+.speak-button svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .speak-button:hover {
   background: rgb(243 234 211 / 0.08);
@@ -2060,7 +2071,27 @@ html[data-nav='back']::view-transition-new(root) {
   outline-offset: 2px;
 }
 .mode-icon {
-  font-size: 1.4rem;
+  display: grid;
+  place-items: center;
+  color: var(--gold-light);
+}
+.mode-icon svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.account-button svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .mode-label {
   font-weight: 700;

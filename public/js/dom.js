@@ -35,6 +35,23 @@ export function field({ label, hint, control }) {
   return el('div', { class: 'field' }, el('label', { for: id }, label), control, hintNode);
 }
 
+/** Builds a crisp monochrome inline SVG icon from SVG path `d` strings. */
+export function svgIcon(paths, attributes = {}) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const [name, value] of Object.entries(attributes)) {
+    svg.setAttribute(name, String(value));
+  }
+  for (const d of paths) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
 export function debounce(fn, waitMs) {
   let timer;
   return (...args) => {

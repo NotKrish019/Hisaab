@@ -111,7 +111,7 @@ export function renderAddBill(view, ctx) {
         shutter.disabled = false;
       }
     },
-  }, '◉ Take the photo');
+  }, 'Take the photo');
   const viewfinder = el(
     'div',
     { class: 'viewfinder stack', hidden: true },

@@ -5,12 +5,14 @@ coverage
 tests
 ml
 sample-bills
+android
+docs
 **/__pycache__
 .pytest_cache
 .ruff_cache
 .env
 .env.*
-*.md
+/*.md
 eslint.config.js
 package*.json
 requirements-dev.txt

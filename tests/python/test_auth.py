@@ -1,6 +1,7 @@
 """Firebase ID token checks, with tokens signed by a throwaway key (no network)."""
 
 import datetime as dt
+import os
 import time
 
 import pytest
@@ -186,3 +187,15 @@ def test_service_worker_may_fetch_the_firebase_sdk():
     csp = TestClient(create_app(None, Settings())).get("/sw.js").headers["content-security-policy"]
     connect = next(part for part in csp.split("; ") if part.startswith("connect-src"))
     assert "https://www.gstatic.com" in connect
+
+
+def test_load_env_file_sets_missing_keys_only(tmp_path, monkeypatch):
+    from app.main import _load_env_file
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("# comment\nFOO_TEST_A=from_file\nFOO_TEST_B='quoted_val'\n", encoding="utf-8")
+    monkeypatch.setenv("FOO_TEST_A", "existing")
+    monkeypatch.delenv("FOO_TEST_B", raising=False)
+    _load_env_file(env_file)
+    assert os.environ["FOO_TEST_A"] == "existing"
+    assert os.environ["FOO_TEST_B"] == "quoted_val"

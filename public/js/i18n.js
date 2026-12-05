@@ -61,7 +61,7 @@ const COPY = {
   allSuppliersBack: { en: '← All suppliers', hi: '← सभी सप्लायर' },
   enterBillHeading: { en: 'Enter a bill', hi: 'बिल की जानकारी भरें' },
   scanWithCamera: { en: 'Scan with camera', hi: 'कैमरे से स्कैन करें' },
-  chooseGallery: { en: '🖼 Choose from gallery', hi: '🖼 गैलरी से चुनें' },
+  chooseGallery: { en: 'Choose from gallery', hi: 'गैलरी से चुनें' },
   orTypeItIn: { en: 'Or type it in', hi: 'या हाथ से लिखें' },
   legendSupplierBill: { en: 'Supplier and bill', hi: 'सप्लायर और बिल' },
   legendItems: { en: 'Items', hi: 'सामान की सूची' },
