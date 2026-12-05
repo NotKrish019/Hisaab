@@ -106,12 +106,27 @@ export function loadStore() {
 
 export const getData = () => state;
 
+export const findBill = (id) => state.bills.find((bill) => bill.id === id) ?? null;
+
 export function addBill(input) {
   const bill = normalizeBill(input);
   const errors = validateBill(bill);
   if (errors.length) return { ok: false, errors };
   const record = withMeta(bill, {});
   state = { ...state, bills: [...state.bills, record] };
+  emit({ type: 'put', collection: 'bills', record });
+  return { ok: true, record, persisted: persist() };
+}
+
+/** Updates an existing saved bill, keeping its id and createdAt for cloud sync. */
+export function updateBill(id, input) {
+  const existing = findBill(id);
+  if (!existing) return { ok: false, errors: ['Bill not found.'] };
+  const bill = normalizeBill(input);
+  const errors = validateBill(bill);
+  if (errors.length) return { ok: false, errors };
+  const record = withMeta(bill, existing);
+  state = { ...state, bills: state.bills.map((item) => (item.id === id ? record : item)) };
   emit({ type: 'put', collection: 'bills', record });
   return { ok: true, record, persisted: persist() };
 }

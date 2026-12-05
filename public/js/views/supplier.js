@@ -5,14 +5,14 @@ import { buildLedgers, suggestPayment } from '../ledger.js';
 import { initials, morphName, noteColour, stagger } from '../motion.js';
 import { formatMobile, whatsappUrl } from '../contacts.js';
 import { deleteBill, deletePayment, getData, removeSupplierPhone, saveSupplier } from '../store.js';
+import { t } from '../i18n.js';
+import { MODE_LABELS } from '../validate.js';
 import { issueList } from './billForm.js';
 import { cheque, phoneField, rupeeNote, stamp, whatsappLink } from './components.js';
 import { khataMilanCard, layoutCard, priceWatchCard } from './audit.js';
 import { renderVoicePanel } from './voice.js';
 
 /* eslint-disable no-alert -- native confirm dialogs are accessible and need no extra code. */
-
-const MODE_LABELS = { cash: 'Cash', upi: 'UPI', cheque: 'Cheque', bank: 'Bank transfer' };
 
 function paymentHelper(ledger) {
   const upto = el('input', { type: 'date', value: todayISO() });
@@ -47,8 +47,8 @@ function paymentHelper(ledger) {
   return el(
     'section',
     { class: 'panel stack enter', 'aria-labelledby': 'helper-heading' },
-    el('p', { class: 'eyebrow' }, 'This week'),
-    el('h2', { id: 'helper-heading' }, 'What to pay'),
+    el('p', { class: 'eyebrow' }, t('thisWeek')),
+    el('h2', { id: 'helper-heading' }, t('whatToPay')),
     el('div', { class: 'grid-2' }, field({ label: 'Clear bills up to', control: upto }), field({ label: 'Round up to', control: roundTo })),
     result,
   );
@@ -84,32 +84,36 @@ function billEntry(bill, allBills, allPayments, ctx) {
       { class: 'entry-body stack' },
       bill.items.length
         ? el(
-            'table',
-            {},
-            el('caption', { class: 'visually-hidden' }, `Items on bill ${bill.billNumber || formatDate(bill.billDate)}`),
+            'div',
+            { class: 'table-wrap' },
             el(
-              'thead',
+              'table',
               {},
+              el('caption', { class: 'visually-hidden' }, `Items on bill ${bill.billNumber || formatDate(bill.billDate)}`),
               el(
-                'tr',
+                'thead',
                 {},
-                el('th', { scope: 'col' }, 'Item'),
-                el('th', { scope: 'col', class: 'num' }, 'Qty'),
-                el('th', { scope: 'col', class: 'num' }, 'Rate'),
-                el('th', { scope: 'col', class: 'num' }, 'Amount'),
-              ),
-            ),
-            el(
-              'tbody',
-              {},
-              bill.items.map((item) =>
                 el(
                   'tr',
                   {},
-                  el('td', {}, item.name),
-                  el('td', { class: 'num' }, item.qty ?? '—', item.unit ? ` ${item.unit}` : ''),
-                  el('td', { class: 'num' }, item.rate === null ? '—' : formatINR(item.rate)),
-                  el('td', { class: 'num' }, item.amount === null ? '—' : formatINR(item.amount)),
+                  el('th', { scope: 'col' }, 'Item'),
+                  el('th', { scope: 'col', class: 'num' }, 'Qty'),
+                  el('th', { scope: 'col', class: 'num' }, 'Rate'),
+                  el('th', { scope: 'col', class: 'num' }, 'Amount'),
+                ),
+              ),
+              el(
+                'tbody',
+                {},
+                bill.items.map((item) =>
+                  el(
+                    'tr',
+                    {},
+                    el('td', {}, item.name),
+                    el('td', { class: 'num' }, item.qty ?? '—', item.unit ? ` ${item.unit}` : ''),
+                    el('td', { class: 'num' }, item.rate === null ? '—' : formatINR(item.rate)),
+                    el('td', { class: 'num' }, item.amount === null ? '—' : formatINR(item.amount)),
+                  ),
                 ),
               ),
             ),
@@ -123,18 +127,23 @@ function billEntry(bill, allBills, allPayments, ctx) {
       bill.notes ? el('p', { class: 'small' }, `Note: ${bill.notes}`) : null,
       issueList(issues),
       el(
-        'button',
-        {
-          type: 'button',
-          class: 'button danger small',
-          onClick: () => {
-            if (!window.confirm(`Delete the ${formatINR(bill.total)} bill dated ${formatDate(bill.billDate)}?`)) return;
-            deleteBill(bill.id);
-            ctx.toast('Bill deleted.');
-            ctx.refresh();
+        'div',
+        { class: 'row' },
+        el('a', { class: 'button secondary small', href: `#/bill/${encodeURIComponent(bill.id)}/edit` }, t('editBill')),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'button danger small',
+            onClick: () => {
+              if (!window.confirm(`Delete the ${formatINR(bill.total)} bill dated ${formatDate(bill.billDate)}?`)) return;
+              deleteBill(bill.id);
+              ctx.toast('Bill deleted.');
+              ctx.refresh();
+            },
           },
-        },
-        'Delete bill',
+          t('deleteBill'),
+        ),
       ),
     ),
   );
@@ -174,8 +183,12 @@ function paymentEntry(payment, ctx, phone) {
 /** The supplier's WhatsApp number: linked once, then every "Send" opens their chat. */
 function contactPanel(ledger, ctx, { editing = false } = {}) {
   const section = el('section', { class: 'panel contact-panel enter', 'aria-labelledby': 'contact-heading' });
-  const heading = el('h2', { id: 'contact-heading' }, 'WhatsApp');
-  const redraw = (options) => section.replaceWith(contactPanel(ledger, ctx, options));
+  const heading = el('h2', { id: 'contact-heading', tabindex: '-1' }, 'WhatsApp');
+  const redraw = (options) => {
+    const next = contactPanel(ledger, ctx, options);
+    section.replaceWith(next);
+    (options.editing ? next.querySelector('input') : next.querySelector('#contact-heading'))?.focus();
+  };
 
   if (ledger.phone && !editing) {
     section.append(
@@ -252,7 +265,7 @@ export function renderSupplier(view, key, ctx) {
   const ledger = ledgers.find((item) => item.key === key);
 
   if (!ledger) {
-    view.append(el('h1', { tabindex: '-1' }, 'Supplier not found'), el('p', {}, el('a', { href: '#/' }, 'Back to all suppliers')));
+    view.append(el('h1', { tabindex: '-1' }, t('supplierNotFound')), el('p', {}, el('a', { href: '#/' }, t('allSuppliersBack'))));
     return;
   }
 
@@ -272,15 +285,15 @@ export function renderSupplier(view, key, ctx) {
   stagger(paymentRows, 3);
 
   view.append(
-    el('a', { class: 'back-link', href: '#/' }, '← All suppliers'),
+    el('a', { class: 'back-link', href: '#/' }, t('allSuppliersBack')),
     el(
       'div',
       { class: 'supplier-head' },
       el('span', { class: `note-chip large ${noteColour(ledger.key, ledgers.map((item) => item.key))}`, 'aria-hidden': 'true' }, initials(ledger.name)),
-      el('div', {}, el('p', { class: 'eyebrow' }, 'Supplier khata'), title),
+      el('div', {}, el('p', { class: 'eyebrow' }, t('supplierEyebrow')), title),
     ),
     rupeeNote({
-      label: ledger.balanceDue > 0 ? 'You owe' : 'All settled',
+      label: ledger.balanceDue > 0 ? t('youOwe') : t('allSettled'),
       amount: ledger.balanceDue,
       morph: morphName(ledger.key, 'amount'),
       issuer: 'हिसाब · KHATA',
@@ -301,7 +314,7 @@ export function renderSupplier(view, key, ctx) {
         'div',
         { class: 'ledger-head' },
         el('h2', { id: 'bills-heading' }, `Bills · ${ledger.bills.length}`),
-        el('a', { class: 'button ghost small', href: '#/add' }, '+ Add bill'),
+        el('a', { class: 'button ghost small', href: '#/add' }, t('addBillShort')),
       ),
       el('p', { class: 'ledger-hint' }, 'Payments clear the oldest bills first. Tap a bill to see items and checks.'),
       entries,
@@ -313,7 +326,7 @@ export function renderSupplier(view, key, ctx) {
         'div',
         { class: 'ledger-head' },
         el('h2', { id: 'payments-heading' }, `Payments · ${ledger.payments.length}`),
-        el('a', { class: 'button ghost small', href: `#/pay?supplier=${encodeURIComponent(ledger.key)}` }, '+ Record'),
+        el('a', { class: 'button ghost small', href: `#/pay?supplier=${encodeURIComponent(ledger.key)}` }, t('recordShort')),
       ),
       paymentRows.length
         ? el('ul', { class: 'ledger-list' }, paymentRows)

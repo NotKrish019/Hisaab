@@ -1,16 +1,6 @@
-// Measured on real supplier bills: below ~2,000 px the small item text starts to be
-// misread; 2,400 px at this quality reads every item line and is about 1 MB to upload.
-export const MAX_DIMENSION = 2400;
+// Matches the server's MAX_SIDE (2,000 px) so the upload is smaller and never resized twice.
+export const MAX_DIMENSION = 2000;
 const JPEG_QUALITY = 0.88;
-
-function blobToBase64(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1]);
-    reader.onerror = () => reject(new Error('Could not read the photo.'));
-    reader.readAsDataURL(blob);
-  });
-}
 
 /**
  * Shrinks a phone photo (often 4-12 MB) to a sharp ~1 MB JPEG before upload: small enough
@@ -38,5 +28,5 @@ export async function prepareImage(file) {
 export async function canvasToImage(canvas) {
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY));
   if (!blob) throw new Error('Could not process the photo.');
-  return { base64: await blobToBase64(blob), mimeType: 'image/jpeg', previewUrl: URL.createObjectURL(blob) };
+  return { blob, mimeType: 'image/jpeg', previewUrl: URL.createObjectURL(blob) };
 }

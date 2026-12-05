@@ -3,8 +3,9 @@ import { formatMobile, normalizeUpiId } from '../contacts.js';
 import { debounce, el, field, uid } from '../dom.js';
 import { formatINR, todayISO } from '../format.js';
 import { describeChanges, learnFormat, learnLayout } from '../layoutLearning.js';
-import { buildLedgers } from '../ledger.js';
-import { addBill, findSupplier, getData, saveSupplier, supplierPhone } from '../store.js';
+import { addBill, findBill, findSupplier, getData, saveSupplier, supplierPhone, updateBill } from '../store.js';
+import { t } from '../i18n.js';
+import { buildLedgers, supplierKey } from '../ledger.js';
 import { phoneField } from './components.js';
 import { normalizeBill, validateBill } from '../validate.js';
 
@@ -63,7 +64,9 @@ function itemRow(item, index, onRemove, { mrpPricing = false } = {}) {
  * shopkeeper always confirms what the AI read before anything is saved.
  */
 export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
+  const editingId = typeof initial.id === 'string' && initial.id ? initial.id : '';
   const bill = normalizeBill(initial);
+  const otherBills = () => (editingId ? getData().bills.filter((item) => item.id !== editingId) : getData().bills);
   const knownSuppliers = buildLedgers(getData().bills, getData().payments, getData().suppliers).map((ledger) => ledger.name);
 
   const datalistId = uid('suppliers');
@@ -130,7 +133,7 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
     itemsSum.textContent = priced.length
       ? `Items add up to ${formatINR(priced.reduce((sum, item) => sum + item.amount, 0))}`
       : '';
-    checksContainer.replaceChildren(issueList(runChecks(current, getData().bills, getData().payments)));
+    checksContainer.replaceChildren(issueList(runChecks(current, otherBills(), getData().payments)));
   };
   const refreshSoon = debounce(refresh, 300);
 
@@ -155,7 +158,7 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
       renderItems([...readItems(), {}]);
       itemsContainer.querySelector('.item-row:last-child input')?.focus();
     },
-  }, '+ Add item');
+  }, t('addItem'));
 
   const aiNote =
     initial.fromAi
@@ -183,7 +186,7 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
           errorBox.focus();
           return;
         }
-        const issues = runChecks(current, getData().bills, getData().payments);
+        const issues = runChecks(current, otherBills(), getData().payments);
         if (issues.some((issue) => issue.type === 'duplicate')) {
           // eslint-disable-next-line no-alert -- native confirm is keyboard and screen-reader friendly.
           if (!window.confirm('This bill looks like a duplicate. Save it anyway?')) return;
@@ -194,7 +197,7 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
           errorBox.focus();
           return;
         }
-        const result = addBill(current);
+        const result = editingId ? updateBill(editingId, current) : addBill(current);
         if (!result.ok) {
           errorBox.replaceChildren(el('ul', {}, result.errors.map((error) => el('li', {}, error))));
           errorBox.focus();
@@ -227,25 +230,25 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
     el(
       'fieldset',
       { class: 'stack' },
-      el('legend', {}, 'Supplier and bill'),
-      field({ label: 'Supplier name', control: supplierName }),
+      el('legend', {}, t('legendSupplierBill')),
+      field({ label: t('supplierName'), control: supplierName }),
       phone.wrap,
       upiNote,
       el('datalist', { id: datalistId }, knownSuppliers.map((name) => el('option', { value: name }))),
-      el('div', { class: 'grid-2' }, field({ label: 'Bill number', control: billNumber }), field({ label: 'Bill date', control: billDate })),
+      el('div', { class: 'grid-2' }, field({ label: t('billNumber'), control: billNumber }), field({ label: t('billDate'), control: billDate })),
     ),
-    el('fieldset', {}, el('legend', {}, 'Items'), itemsContainer, el('div', { class: 'row' }, addItemButton), itemsSum),
+    el('fieldset', {}, el('legend', {}, t('legendItems')), itemsContainer, el('div', { class: 'row' }, addItemButton), itemsSum),
     el(
       'fieldset',
       { class: 'stack' },
-      el('legend', {}, 'Totals'),
+      el('legend', {}, t('legendTotals')),
       el(
         'div',
         { class: 'grid-2' },
-        field({ label: 'Subtotal (₹)', control: subtotal }),
-        field({ label: 'Discount (₹)', control: discount }),
-        field({ label: 'GST / tax (₹)', control: tax, hint: 'CGST + SGST, or IGST' }),
-        field({ label: 'Round off (₹)', control: roundOff, hint: 'Can be negative' }),
+        field({ label: t('subtotalLabel'), control: subtotal }),
+        field({ label: t('discountLabel'), control: discount }),
+        field({ label: t('gstLabel'), control: tax, hint: 'CGST + SGST, or IGST' }),
+        field({ label: t('roundOffLabel'), control: roundOff, hint: 'Can be negative' }),
       ),
       el(
         'label',
@@ -253,13 +256,13 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
         taxIncluded,
         el('span', {}, 'GST is already included in the item amounts', el('small', { class: 'muted block' }, 'Tick for MRP-based bills, where the total is just the items plus round-off.')),
       ),
-      field({ label: 'Bill total (₹)', control: total, hint: 'The final amount payable on this bill' }),
-      field({ label: 'Notes', control: notes }),
+      field({ label: t('billTotalLabel'), control: total, hint: 'The final amount payable on this bill' }),
+      field({ label: t('notesLabel'), control: notes }),
     ),
     el(
       'fieldset',
       { class: 'stack' },
-      el('legend', {}, 'Supplier’s account on this bill (optional)'),
+      el('legend', {}, t('legendSupplierAccount')),
       el('p', { class: 'muted small' }, 'Many bills print what the supplier says you owe. Hisaab checks it against your khata (khata milan).'),
       el(
         'div',
@@ -268,16 +271,42 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
         field({ label: 'Total outstanding (₹)', control: outstanding, hint: 'Printed as TOTAL O/S or Closing balance' }),
       ),
     ),
-    el('section', { class: 'card', 'aria-labelledby': 'check-heading' }, el('h2', { id: 'check-heading' }, 'Bill check'), checksContainer),
+    el('section', { class: 'card', 'aria-labelledby': 'check-heading' }, el('h2', { id: 'check-heading' }, t('billCheckHeading')), checksContainer),
     errorBox,
     el(
       'div',
       { class: 'row' },
-      el('button', { type: 'submit', class: 'button' }, 'Save bill'),
-      onCancel ? el('button', { type: 'button', class: 'button secondary', onClick: onCancel }, 'Cancel') : null,
+      el('button', { type: 'submit', class: 'button' }, editingId ? t('saveChanges') : t('saveBill')),
+      onCancel ? el('button', { type: 'button', class: 'button secondary', onClick: onCancel }, t('cancel')) : null,
     ),
   );
 
   container.replaceChildren(form);
   refresh();
+}
+
+/** #/bill/:id/edit: lets the shopkeeper correct items, totals, or supplier on a saved bill. */
+export function renderEditBill(view, billId, ctx) {
+  const bill = findBill(billId);
+  if (!bill) {
+    view.append(el('h1', { tabindex: '-1' }, t('billNotFound')), el('p', {}, el('a', { href: '#/' }, t('allSuppliersBack'))));
+    return;
+  }
+  const backHash = `#/supplier/${encodeURIComponent(supplierKey(bill.supplierName))}`;
+  const formContainer = el('div');
+  const title = bill.billNumber ? `${bill.supplierName} · ${bill.billNumber}` : bill.supplierName;
+  view.append(
+    el('a', { class: 'back-link', href: backHash }, `← ${bill.supplierName}`),
+    el('p', { class: 'eyebrow' }, t('editEyebrow')),
+    el('h1', { tabindex: '-1', class: 'display' }, title),
+    formContainer,
+  );
+  renderBillForm(formContainer, {
+    initial: bill,
+    onSaved: (record, persisted) => {
+      ctx.toast(persisted ? 'Bill updated.' : 'Bill updated, but this phone’s storage is full.');
+      ctx.navigate(`#/supplier/${encodeURIComponent(supplierKey(record.supplierName))}`);
+    },
+    onCancel: () => ctx.navigate(backHash),
+  });
 }

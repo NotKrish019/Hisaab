@@ -237,7 +237,7 @@ sequenceDiagram
     S->>P: Tap Save → khata, totals and "paid till" update
 ```
 
-- **Speech-to-text:** OpenAI's open-source Whisper models (MIT licence) via faster-whisper, int8 on CPU, on our server. No audio is stored and no third-party API is called.
+- **Speech-to-text & TTS:** OpenAI's open-source Whisper models (MIT licence; `base` for live captions, `large-v3-turbo` with beam search and shop hotwords for the final read) via faster-whisper, plus **Kokoro-82M** (Apache-2.0) via kokoro-onnx for natural Hinglish and English voice replies—all int8 on CPU on our server. No audio is stored and no third-party API is called.
 - **Prompting the speech model:** Whisper accepts an initial prompt. We send the shop's own supplier names plus example Hinglish payment sentences, which steers spelling *and script*:
 
   | Spoken (Hindi) | Without prompt | With our prompt |
@@ -374,7 +374,7 @@ sideways, with other bills at the edge of the photo). Answers were checked by ha
 | Bills read perfectly | 20% | **80%** (the miss: a GSTIN and phone printed on a sharp fold the OCR cannot see) |
 
 **Photo size matters.** The same five bills, resized: with the self-checked second reading, every item line is
-read right from about 2,000 px up, so the app sends 2,400 px photos (about 1 MB) and its camera takes a
+read right from about 2,000 px up, so the app resizes uploads to 2,000 px (matching the server's `MAX_SIDE`) and its camera takes a
 full-resolution still.
 
 | Photo sent (long side) | Item lines right, before | With the second reading |
@@ -426,20 +426,23 @@ flowchart LR
 - Semantic landmarks, a skip link, and a label on every input.
 - `aria-live` status for scanning, checks and sign-in errors; focus moves to each new page's heading.
 - Visible focus rings, 44 px touch targets, WCAG-AA colour contrast, and support for reduced motion.
-- **Voice entry in Hindi/Hinglish** for shopkeepers who find typing hard; replies come back in the language they were asked in.
+- **Voice entry in Hindi/Hinglish & Hindi UI toggle** (`हिन्दी / EN`): navigation, headings, forms, and confirmations work in Hindi or English; voice replies come back in the language asked, and saved bills can be edited any time.
 
 ## Efficiency
-- **The bookkeeping runs on the phone**: no server round-trip to open the khata, check a bill or understand a voice command.
-- Photos are resized on the phone (~300 KB) before upload; the server caps image size and parallel scans.
-- **Sideways detection is cheap**: a box-only detection pass decides whether to rotate before the full OCR read.
+- **The bookkeeping runs on the phone**: no server round-trip to open the khata, check a bill or understand a voice command, and ledger/audit aggregations (`buildLedgers`, `khataMilan`, `priceWatch`, `moneyFound`) are memoized on store updates.
+- Photos are resized once on the phone (`2,000 px`, matching the server limit) and uploaded along with voice clips as **raw binary streams** (no `+33%` base64 bloat), while FastAPI applies `GZipMiddleware` to responses.
+- **No duplicate voice uploads**: live captions polish incrementally only when audio grows, and finishing reuses live drafts with a single `accurate` pass (plus adaptive `beam_size` for short CPU clips).
+- **Sideways detection & downscale-first retries**: a box-only detection pass decides whether to rotate before full OCR, winning rotation is reused, QR detection reuses a cached detector on the prepared image, and retries try `0.8×` before upscaling.
+- **TTS feels instant**: Kokoro-82M warms up at startup and the browser prefetches voice replies in the background with in-flight deduplication.
 - Models are baked into the container image, so there are no downloads at start-up, and the server is stateless, so Cloud Run can scale it to zero.
 - Network-first service worker; the pinned Firebase SDK is cached for offline starts.
 
 ## Testing
 
 ```bash
-python -m pytest --cov            # 331 tests, 95% coverage (incl. a real-OCR end-to-end test)
-npm install && npm test           # 238 tests: ledger, checks, audit, layout learning, export, storage, sync, voice
+python -m pytest --cov            # 347 tests (346 unit/API + 1 real-OCR integration)
+npm install && npm test           # 251 unit tests: ledger, checks, audit, layout learning, export, storage, sync, voice, i18n, PWA cache
+npm run test:e2e                  # headless Chromium E2E + Axe WCAG 2.1 AA audit across all screens
 ruff check . && npx eslint .      # lint (both clean)
 ```
 
@@ -469,18 +472,21 @@ public/              Mobile-first PWA (vanilla JS, no framework, no build step)
   js/assistant.js    Answers and payment previews in the language asked
   js/camera.js       In-app camera (no hand-off to the camera app on low-memory phones)
   js/contacts.js     Contact picker, WhatsApp and UPI links
-  js/views/          Screens: login, home, audit, add bill, bill form, supplier, pay, voice
+  js/i18n.js         Hindi/English UI toggle and persistent labels
+  js/speech.js       Kokoro neural TTS playback cache with Web Speech fallback
+  js/views/          Screens: login, home, audit, add/edit bill, bill form, supplier, pay, voice, voiceCards
 app/                 Python FastAPI server (stateless)
   main.py            Routes, security middleware
   auth.py            Firebase ID token verification
   ocr.py             PP-OCRv6 via RapidOCR / ONNX Runtime
   pipeline.py        Photo clean-up, orientation, OCR → parse → verify
   layout.py          Deskew + row reconstruction
-  parser.py          Bill fields, item columns, totals
+  parser.py          Letterhead parsing & bill orchestration (uses parser_model, parser_headers, parser_items, parser_totals)
   knowledge.py       Reads the OKF knowledge bundle (column vocabulary)
   profiles.py        Validates and matches learned supplier layouts sent with a scan
   verify.py          Arithmetic self-check → confidence + notes
-  voice.py           Whisper speech-to-text with supplier-aware prompting
+  voice.py           Whisper speech-to-text (base + turbo) with supplier-aware prompting and hotwords
+  tts.py             Kokoro-82M neural Hinglish/English text-to-speech
   security.py        Upload validation, rate limiting, security headers
 firestore.rules      Per-user access to the khata
 knowledge/           Shop knowledge as an OKF v0.3 bundle: bill columns, Marg ERP, rules, voice, examples

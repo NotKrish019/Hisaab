@@ -2,36 +2,46 @@ import { fetchStatus, setTokenProvider } from './api.js';
 import { COLLECTIONS, startSync, stopSync } from './cloud.js';
 import { el } from './dom.js';
 import { deleteAccountAndData, idToken, initFirebase, signOutEverywhereOnThisPhone, watchUser } from './firebase.js';
+import { syncShellLabels, t, toggleLang } from './i18n.js';
 import { riseWords, transition } from './motion.js';
 import { forgetAccount, getPendingUpi, loadStore } from './store.js';
 import { renderAccount } from './views/account.js';
 import { renderAddBill } from './views/addBill.js';
 import { renderAudit } from './views/audit.js';
+import { renderEditBill } from './views/billForm.js';
 import { renderHome } from './views/home.js';
 import { renderLogin } from './views/login.js';
 import { renderPayment } from './views/payment.js';
 import { renderSupplier } from './views/supplier.js';
+import { resetConversation } from './views/voice.js';
 
 const TOAST_MS = 3500;
 
 /** depth decides the slide direction: deeper pages slide in from the right. */
 const routes = [
-  { pattern: /^\/?$/, tab: 'home', depth: 0, title: 'Suppliers', render: (view, ctx) => renderHome(view, ctx) },
-  { pattern: /^\/add$/, tab: 'add', depth: 1, title: 'Add a bill', render: (view, ctx) => renderAddBill(view, ctx) },
-  { pattern: /^\/account$/, tab: 'home', depth: 1, title: 'Account', render: (view, ctx) => renderAccount(view, ctx) },
-  { pattern: /^\/audit$/, tab: 'home', depth: 1, title: 'Hisaab audit', render: (view, ctx) => renderAudit(view, ctx) },
+  { pattern: /^\/?$/, tab: 'home', depth: 0, titleKey: 'titleHome', render: (view, ctx) => renderHome(view, ctx) },
+  { pattern: /^\/add$/, tab: 'add', depth: 1, titleKey: 'titleAdd', render: (view, ctx) => renderAddBill(view, ctx) },
+  {
+    pattern: /^\/bill\/(.+)\/edit$/,
+    tab: 'home',
+    depth: 2,
+    titleKey: 'titleEditBill',
+    render: (view, ctx, match) => renderEditBill(view, decodeURIComponent(match[1]), ctx),
+  },
+  { pattern: /^\/account$/, tab: 'home', depth: 1, titleKey: 'titleAccount', render: (view, ctx) => renderAccount(view, ctx) },
+  { pattern: /^\/audit$/, tab: 'home', depth: 1, titleKey: 'titleAudit', render: (view, ctx) => renderAudit(view, ctx) },
   {
     pattern: /^\/pay$/,
     tab: 'pay',
     depth: 2,
-    title: 'Record a payment',
+    titleKey: 'titlePay',
     render: (view, ctx, match, params) => renderPayment(view, ctx, params),
   },
   {
     pattern: /^\/supplier\/(.+)$/,
     tab: 'home',
     depth: 1,
-    title: 'Supplier account',
+    titleKey: 'titleSupplier',
     render: (view, ctx, match) => renderSupplier(view, decodeURIComponent(match[1]), ctx),
   },
 ];
@@ -40,11 +50,13 @@ const viewRoot = document.getElementById('view');
 const toastNode = document.getElementById('toast');
 let toastTimer;
 let firstRender = true;
+let focusNextInitial = false;
 let currentDepth = 0;
 
 const ctx = {
   aiEnabled: false,
   voiceEnabled: false,
+  ttsEnabled: false,
   navigate(hash) {
     if (location.hash === hash) render();
     else location.hash = hash;
@@ -64,6 +76,7 @@ const ctx = {
 };
 
 function render({ keepFocus = false } = {}) {
+  if (document.body.classList.contains('signed-out')) return;
   const [path, query = ''] = (location.hash.slice(1) || '/').split('?');
   const route = routes.find((candidate) => candidate.pattern.test(path)) ?? routes[0];
   const match = path.match(route.pattern) ?? [];
@@ -72,18 +85,20 @@ function render({ keepFocus = false } = {}) {
   currentDepth = route.depth;
 
   const update = () => {
+    syncShellLabels();
     viewRoot.replaceChildren();
     route.render(viewRoot, ctx, match, new URLSearchParams(query));
     const heading = viewRoot.querySelector('h1');
     if (heading && !keepFocus) riseWords(heading);
-    document.title = `${route.title} · Hisaab`;
+    document.title = `${t(route.titleKey)} · Hisaab`;
 
     for (const link of document.querySelectorAll('.tab-bar a')) {
       if (link.dataset.route === route.tab) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
     // Move focus to the new page heading so screen readers announce the change.
-    if (animatePage) {
+    if (animatePage || focusNextInitial) {
+      focusNextInitial = false;
       heading?.focus({ preventScroll: true });
       window.scrollTo(0, 0);
     }
@@ -95,9 +110,16 @@ function render({ keepFocus = false } = {}) {
 }
 
 let appOpen = false;
+let pendingRoute = '';
 
 /** Shows the khata (after sign-in, or straight away when sign-in is not set up). */
 function openApp() {
+  focusNextInitial = document.body.classList.contains('signed-out');
+  if (location.pathname === '/login' || location.hash === '#/login') {
+    const target = pendingRoute && pendingRoute !== '#/login' ? `/${pendingRoute}` : '/';
+    pendingRoute = '';
+    history.replaceState(null, '', target);
+  }
   document.body.classList.remove('signed-out');
   if (!appOpen) {
     appOpen = true;
@@ -122,6 +144,14 @@ function showMessage(text) {
 }
 
 const accountButton = document.getElementById('account-button');
+const langToggle = document.getElementById('lang-toggle');
+if (langToggle) {
+  langToggle.addEventListener('click', () => {
+    toggleLang();
+    syncShellLabels();
+    render({ keepFocus: true });
+  });
+}
 
 function showAccount(user) {
   const label = user.displayName || user.phoneNumber || user.email || 'Signed in';
@@ -139,9 +169,10 @@ function showAccount(user) {
     user,
     async signOut() {
       stopSync();
+      resetConversation();
       forgetAccount();
       await signOutEverywhereOnThisPhone().catch(() => {});
-      location.replace('/');
+      location.replace('/login');
     },
     async deleteAccount() {
       stopSync();
@@ -177,10 +208,13 @@ function authConfigFrom(status) {
 
 async function start() {
   loadStore();
+  syncShellLabels();
+  showMessage('Opening your khata…');
   // Ask the server what it can do (bill scanning, voice, sign-in) before the first paint.
   const status = await fetchStatus();
   ctx.aiEnabled = Boolean(status.aiEnabled);
   ctx.voiceEnabled = Boolean(status.voiceEnabled);
+  ctx.ttsEnabled = Boolean(status.ttsEnabled);
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
@@ -192,7 +226,6 @@ async function start() {
     return;
   }
 
-  showMessage('Opening your khata…');
   try {
     await initFirebase(authConfig);
   } catch (error) {
@@ -212,12 +245,20 @@ async function start() {
   watchUser(async (user) => {
     if (!user) {
       stopSync();
+      resetConversation();
       ctx.account = null;
       accountButton.hidden = true;
+      if (location.pathname !== '/login' && location.hash && location.hash !== '#/login') {
+        pendingRoute = location.hash;
+      }
+      if (location.pathname !== '/login' || location.hash) {
+        history.replaceState(null, '', '/login');
+      }
       document.body.classList.add('signed-out');
       document.title = 'Sign in · Hisaab';
       viewRoot.replaceChildren();
       renderLogin(viewRoot);
+      viewRoot.querySelector('h1')?.focus({ preventScroll: true });
       return;
     }
     showMessage('Opening your khata…');

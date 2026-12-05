@@ -336,28 +336,42 @@ export function matchSupplier(text, suppliers) {
 /* ---------- New supplier ---------- */
 
 // All matched by sound (phoneticKey), so "सप्लायर", "saplaayar" and "supplier" agree.
-const ADD_VERBS = ['add', 'aid', 'jodo', 'joro', 'jod', 'jor', 'jodiye', 'joriye', 'jodna', 'daalo', 'daal', 'banao',
-  'banaao', 'bana', 'banaiye', 'register', 'create', 'naya', 'nayi', 'naye', 'new'];
-const SUPPLIER_NOUNS = ['supplier', 'suppliers', 'saplaayar', 'supplayar', 'party', 'paartee', 'distributor',
-  'distreebyootar', 'vyapari', 'vyaapaaree', 'wholesaler', 'dealer', 'deelar'];
+const STRONG_ADD_VERBS = [
+  'add', 'aid', 'jodo', 'joro', 'jod', 'jor', 'jodiye', 'joriye', 'jodna', 'daalo', 'daal', 'banao',
+  'banaao', 'bana', 'banaiye', 'register', 'create',
+];
+const ADD_VERBS = [...STRONG_ADD_VERBS, 'naya', 'nayi', 'naye', 'new'];
+const SUPPLIER_NOUNS = [
+  'supplier', 'suppliers', 'saplaayar', 'supplayar', 'party', 'paartee', 'distributor', 'distreebyootar',
+  'vyapari', 'vyaapaaree', 'wholesaler', 'dealer', 'deelar', 'vendor', 'seller', 'merchant',
+  'dukaan', 'dukan', 'dukandar',
+];
+// "trader"/"traders" can be either the role ("Trader add karo") or part of a name ("Radha Raman Traders").
+const TRADER_WORDS = ['trader', 'traders', 'tredar', 'tredars'];
 // Words around a name in "ek naya supplier add karo X ke naam se" that are never part of it.
 const FILLERS = [
   'ek', 'a', 'an', 'do', 'dijiye', 'de', 'karo', 'kar', 'kare', 'karna', 'kardo', 'karde', 'kariye', 'kijiye',
-  'please', 'plz', 'khata', 'account', 'mein', 'me', 'main', 'ko', 'ka', 'ki', 'ke', 'naam', 'name', 'named',
-  'called', 'se', 'wala', 'wali', 'vaala', 'hai', 'aur', 'and', 'with', 'number', 'nambar', 'nanbar', 'numbar', 'phone', 'fon',
-  'mobile', 'mob', 'whatsapp', 'no', 'to', 'my', 'list', 'in', 'is', 'the', 'bhi', 'abhi', 'ji', 'sir', 'yaar',
-  'ok', 'okay', 'haan', 'achha',
+  'please', 'plz', 'khata', 'khate', 'khaate', 'account', 'mein', 'me', 'main', 'ko', 'ka', 'ki', 'ke',
+  'naam', 'name', 'named', 'called', 'se', 'wala', 'wali', 'vaala', 'hai', 'aur', 'and', 'with',
+  'number', 'nambar', 'nanbar', 'numbar', 'phone', 'fon', 'mobile', 'mob', 'whatsapp', 'no',
+  'to', 'my', 'list', 'in', 'is', 'the', 'bhi', 'abhi', 'ji', 'sir', 'yaar', 'ok', 'okay', 'haan', 'achha',
 ];
+const NON_SUPPLIER_OBJECTS = /\b(bill|bills|payment|payments|entry|entries|item|items|paisa|paise)\b/;
+const MOBILE_PATTERN = /(?:\+?\s*91[\s-]*|0)?[6-9](?:[\s-]*\d){9}(?!\d)/;
 const keySet = (words) => new Set(words.map(phoneticKey));
+const STRONG_VERB_KEYS = keySet(STRONG_ADD_VERBS);
 const VERB_KEYS = keySet(ADD_VERBS);
 const NOUN_KEYS = keySet(SUPPLIER_NOUNS);
+const TRADER_KEYS = keySet(TRADER_WORDS);
 const FILLER_KEYS = new Set([...keySet(FILLERS), ...VERB_KEYS, ...NOUN_KEYS]);
 const NAME_KEYS = keySet(['naam', 'nam', 'name']);
-const isNoun = (token) => {
+const isCoreNoun = (token) => {
   const key = phoneticKey(token);
   return NOUN_KEYS.has(key) || [...NOUN_KEYS].some((noun) => noun.length > 4 && similarity(key, noun) >= 0.75);
 };
-const isFiller = (token) => FILLER_KEYS.has(phoneticKey(token)) || isNoun(token) || /^\d/.test(token);
+const isTraderRole = (token) => TRADER_KEYS.has(phoneticKey(token));
+const isAnyNoun = (token) => isCoreNoun(token) || isTraderRole(token);
+const isFiller = (token) => FILLER_KEYS.has(phoneticKey(token)) || isCoreNoun(token);
 
 // Trade words heard in Devanagari ("ट्रेडर्स" -> "tredars") get their usual English spelling.
 const TRADE_WORDS = [
@@ -384,7 +398,7 @@ function displayWord(word, fromDevanagari) {
 
 /** An Indian mobile number spoken or typed inside a sentence, as "91XXXXXXXXXX". */
 export function findMobile(text) {
-  const match = String(text).match(/(?:\+?\s*91[\s-]*|0)?[6-9](?:[\s-]*\d){9}(?!\d)/);
+  const match = String(text).match(MOBILE_PATTERN);
   if (!match) return null;
   const digits = match[0].replace(/\D/g, '').replace(/^(91|0)(?=[6-9]\d{9}$)/, '');
   return /^[6-9]\d{9}$/.test(digits) ? `91${digits}` : null;
@@ -406,18 +420,36 @@ function nameRun(tokens, start, step) {
 /**
  * Reads a "new supplier" command, or returns null:
  *   "एक नया supplier add करो राधा रमन traders के नाम से"
+ *   "Priye Darshan ke naam se Trader add karo"
  *   "Radha Raman Traders naam se naya party banao"
  *   "add new supplier Radha Raman Traders, number 98765 43210"
+ *   "Priye Darshan ko add karo"
  */
 export function parseNewSupplier(text) {
-  // Tokenise word by word so we know which words were spoken in Devanagari.
-  const source = String(text ?? '').split(/\s+/).flatMap((word) => {
+  const raw = String(text ?? '');
+  const phone = findMobile(raw);
+  // Strip any spoken mobile number before extracting name tokens or checking amounts.
+  const withoutPhone = phone ? raw.replace(MOBILE_PATTERN, ' ') : raw;
+  const source = withoutPhone.split(/\s+/).flatMap((word) => {
     const parts = normalizeText(word).split(' ').filter(Boolean);
     return parts.map((part) => ({ part, devanagari: /[ऀ-ॿ]/.test(word) }));
   });
   const tokens = source.map((t) => t.part);
   const keys = tokens.map(phoneticKey);
-  if (!keys.some((key) => VERB_KEYS.has(key)) || !tokens.some(isNoun)) return null;
+  const hasAnyNoun = tokens.some(isAnyNoun);
+  const hasVerb = keys.some((key) => VERB_KEYS.has(key));
+  const hasStrongVerb = keys.some((key) => STRONG_VERB_KEYS.has(key));
+
+  // Accept explicit verb + supplier/trader noun, OR a standalone strong add verb ("Add Priye Darshan")
+  // as long as the sentence does not look like a bill/payment/amount entry.
+  const normal = normalizeText(withoutPhone);
+  const explicitSupplierCommand = hasVerb && hasAnyNoun;
+  const implicitAddCommand =
+    hasStrongVerb &&
+    !NON_SUPPLIER_OBJECTS.test(normal) &&
+    !PAY_WORDS.test(normal) &&
+    parseAmount(withoutPhone) === null;
+  if (!explicitSupplierCommand && !implicitAddCommand) return null;
 
   let picked = [];
   const marker = keys.findIndex((key) => NAME_KEYS.has(key));
@@ -429,12 +461,24 @@ export function parseNewSupplier(text) {
   const called = tokens.findIndex((token) => token === 'named' || token === 'called');
   if (!picked.length && called >= 0) picked = nameRun(tokens, called + 1, 1);
   if (!picked.length) {
-    const noun = tokens.findIndex(isNoun);
-    picked = nameRun(tokens, noun + 1, 1);
-    if (!picked.length) picked = nameRun(tokens, noun - 1, -1);
+    // Prefer core supplier nouns ("supplier", "party"), then singular "trader" role noun.
+    const coreNoun = tokens.findIndex(isCoreNoun);
+    const traderRole = tokens.findIndex((t) => phoneticKey(t) === phoneticKey('trader') || t === 'tredar');
+    const noun = coreNoun >= 0 ? coreNoun : traderRole;
+    if (noun >= 0) {
+      picked = nameRun(tokens, noun + 1, 1);
+      if (!picked.length) picked = nameRun(tokens, noun - 1, -1);
+    }
+  }
+  if (!picked.length) {
+    const verb = keys.findIndex((key) => STRONG_VERB_KEYS.has(key));
+    if (verb >= 0) {
+      picked = nameRun(tokens, verb + 1, 1);
+      if (!picked.length) picked = nameRun(tokens, verb - 1, -1);
+    }
   }
   const name = picked.slice(0, 6).map((i) => displayWord(tokens[i], source[i].devanagari)).join(' ');
-  return { name, phone: findMobile(text) };
+  return { name, phone };
 }
 
 /* ---------- Intent ---------- */

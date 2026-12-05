@@ -1,6 +1,7 @@
 import { billsCsv, itemsCsv, paymentsCsv } from '../csvExport.js';
 import { el } from '../dom.js';
 import { todayISO } from '../format.js';
+import { t } from '../i18n.js';
 import { clearData, getData } from '../store.js';
 
 /* eslint-disable no-alert -- native confirm dialogs are accessible and need no extra code. */
@@ -24,7 +25,7 @@ function exportSection(ctx) {
   return el(
     'section',
     { class: 'panel stack', 'aria-labelledby': 'export-heading' },
-    el('h2', { id: 'export-heading' }, 'Export for your accountant'),
+    el('h2', { id: 'export-heading' }, t('exportHeading')),
     el('p', { class: 'muted small' }, 'Spreadsheet files (CSV) of everything in your khata.'),
     el(
       'div',
@@ -95,7 +96,7 @@ export function renderAccount(view, ctx) {
             if (!window.confirm('Sign out of Hisaab on this phone? Your khata stays safe in your account.')) return;
             await account.signOut();
           },
-        }, 'Sign out'),
+        }, t('signOut')),
       )
     : el(
         'section',
@@ -104,14 +105,14 @@ export function renderAccount(view, ctx) {
       );
 
   view.replaceChildren(
-    el('p', { class: 'eyebrow' }, 'Settings'),
-    el('h1', { tabindex: '-1', class: 'display' }, 'Account'),
+    el('p', { class: 'eyebrow' }, t('accountEyebrow')),
+    el('h1', { tabindex: '-1', class: 'display' }, t('accountHeading')),
     who,
     exportSection(ctx),
     el(
       'section',
       { class: 'panel stack', 'aria-labelledby': 'privacy-heading' },
-      el('h2', { id: 'privacy-heading' }, 'Privacy'),
+      el('h2', { id: 'privacy-heading' }, t('privacyHeading')),
       el('p', { class: 'muted small' }, 'Bill photos are read on Hisaab’s own server and are not stored. No ads, no tracking, and your khata is never sold or shared.'),
       el('a', { href: '/privacy.html' }, 'Read the privacy policy'),
     ),

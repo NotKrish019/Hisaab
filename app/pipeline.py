@@ -44,6 +44,7 @@ def prepare_image(image: np.ndarray) -> np.ndarray:
 
 
 _UPI_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{1,255}@[a-z][a-z0-9.-]{1,63}$")
+_QR_DETECTOR = cv2.QRCodeDetector()
 
 
 def read_upi_qr(image: np.ndarray) -> str:
@@ -53,7 +54,7 @@ def read_upi_qr(image: np.ndarray) -> str:
     can pay them by UPI later without typing anything.
     """
     try:
-        text, _, _ = cv2.QRCodeDetector().detectAndDecode(image)
+        text, _, _ = _QR_DETECTOR.detectAndDecode(image)
     except cv2.error:
         return ""
     if not text or not text.lower().startswith("upi://pay?"):
@@ -82,7 +83,7 @@ def is_sideways(quads: list) -> bool:
 
 
 GOOD_READ = 0.85  # mean OCR confidence of a page read the right way up
-RETRY_SCALES = (1.25, 0.8)  # second and third readings when the bill does not add up
+RETRY_SCALES = (0.8, 1.25)  # try downscaled first (~64% pixels), upscale only if needed
 
 
 def trustworthy(bill, check) -> bool:
@@ -116,34 +117,46 @@ class BillReader:
     def __init__(self, ocr: OcrEngine) -> None:
         self._ocr = ocr
 
-    def _read_upright(self, image: np.ndarray) -> list[OcrLine]:
-        """OCR lines of the page turned the right way up.
+    def _read_upright(self, image: np.ndarray, fixed_rotation: int | None = None) -> tuple[list[OcrLine], int | None]:
+        """OCR lines of the page turned the right way up, plus the winning rotation.
 
         Shopkeepers often hold a bill sideways (or upside down). A quick
         box-only pass spots a sideways page; we then try each rotation and keep
         the one the recogniser reads most confidently.
         """
+        if fixed_rotation is not None:
+            rotated = image if fixed_rotation == -1 else cv2.rotate(image, fixed_rotation)
+            return self._ocr(rotated), fixed_rotation
+
         detect = getattr(self._ocr, "detect", None)
         best: list[OcrLine] = []
+        best_rotation: int | None = None
         if detect is not None and is_sideways(detect(image)):
             tries: tuple[int, ...] = (cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE)
         else:
             best = self._ocr(image)
+            best_rotation = -1
             if not best or _mean_score(best) >= GOOD_READ:
-                return best
+                return best, best_rotation
             tries = (cv2.ROTATE_180,)
         for rotation in tries:
             lines = self._ocr(cv2.rotate(image, rotation))
             if _mean_score(lines) > _mean_score(best):
                 best = lines
+                best_rotation = rotation
             if _mean_score(best) >= GOOD_READ:
                 break
-        return best
+        return best, best_rotation
 
-    def _parse(self, image: np.ndarray, profiles: Sequence[SupplierProfile]):
-        lines = self._read_upright(image)
+    def _parse(
+        self,
+        image: np.ndarray,
+        profiles: Sequence[SupplierProfile],
+        fixed_rotation: int | None = None,
+    ):
+        lines, rotation = self._read_upright(image, fixed_rotation=fixed_rotation)
         bill = parse_bill(build_rows(lines), profiles)
-        return bill, verify(bill, _mean_score(lines))
+        return bill, verify(bill, _mean_score(lines)), rotation
 
     def read_image(self, image: np.ndarray, profiles: Sequence[SupplierProfile] = ()) -> dict:
         """Reads a bill. If the bill's own arithmetic does not check out, the photo is read
@@ -155,20 +168,20 @@ class BillReader:
         which reading is right. A bill that already adds up is read only once.
         """
         prepared = prepare_image(image)
-        bill, check = self._parse(prepared, profiles)
+        bill, check, rotation = self._parse(prepared, profiles)
         for scale in RETRY_SCALES:
             if trustworthy(bill, check):
                 break
             interpolation = cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA
             retry = cv2.resize(prepared, None, fx=scale, fy=scale, interpolation=interpolation)
-            other, other_check = self._parse(retry, profiles)
+            other, other_check, _ = self._parse(retry, profiles, fixed_rotation=rotation)
             if check_score(other, other_check) > check_score(bill, check):
                 bill, check = other, other_check
         return {
             "supplierName": bill.supplierName,
             "supplierGstin": bill.supplierGstin,
             "supplierPhone": bill.supplierPhone,
-            "supplierUpi": read_upi_qr(image),
+            "supplierUpi": read_upi_qr(prepared),
             "billNumber": bill.billNumber,
             "billDate": bill.billDate or "",
             "items": bill.items,

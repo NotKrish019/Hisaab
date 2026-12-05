@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { chromium } from 'playwright';
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+    server.on('error', reject);
+  });
+}
+
+function pythonExe() {
+  const win = path.resolve('.venv/Scripts/python.exe');
+  if (fs.existsSync(win)) return win;
+  const nix = path.resolve('.venv/bin/python');
+  if (fs.existsSync(nix)) return nix;
+  return 'python';
+}
+
+async function waitForServer(url, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${url}/healthz`);
+      if (res.ok) return;
+    } catch {
+      /* server still starting */
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+async function launchBrowser() {
+  for (const options of [{ headless: true }, { headless: true, channel: 'chrome' }, { headless: true, channel: 'msedge' }]) {
+    try {
+      return await chromium.launch(options);
+    } catch {
+      /* try next available browser channel */
+    }
+  }
+  throw new Error('Could not launch Chromium, Chrome, or Edge.');
+}
+
+async function assertNoAxeViolations(page, screenName) {
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  assert.deepEqual(
+    results.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.map((n) => n.target) })),
+    [],
+    `Accessibility violations on ${screenName}`,
+  );
+}
+
+async function main() {
+  const port = await freePort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const server = spawn(
+    pythonExe(),
+    [
+      '-c',
+      `import uvicorn; from app.main import create_app; from app.settings import Settings; uvicorn.run(create_app(None, Settings()), host="127.0.0.1", port=${port}, log_level="warning")`,
+    ],
+    { stdio: 'inherit' },
+  );
+
+  let browser;
+  try {
+    await waitForServer(baseUrl);
+    browser = await launchBrowser();
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    // 1. Empty home screen
+    await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    await page.locator('h1', { hasText: 'Namaste' }).waitFor();
+    await assertNoAxeViolations(page, 'Home (empty)');
+
+    // 2. Load sample shop
+    await page.getByRole('button', { name: 'Try a sample shop' }).click();
+    await page.locator('h1', { hasText: 'Who you owe' }).waitFor();
+    await assertNoAxeViolations(page, 'Home (sample shop)');
+
+    // 3. Voice/text command: add a new trader + confirm card
+    await page.locator('#voice-input').fill('Priye Darshan ke naam se Trader add karo.');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByRole('form', { name: 'Confirm new supplier' }).waitFor();
+    assert.equal(await page.getByLabel('Supplier name').inputValue(), 'Priye Darshan');
+    await assertNoAxeViolations(page, 'Voice add supplier card');
+    await page.getByRole('button', { name: /Supplier jodo|Add supplier/ }).click();
+    await page.getByText(/Priye Darshan/).first().waitFor();
+
+    // 4. Voice/text command: record payment card
+    await page.locator('#voice-input').fill('Glamour ko 10,000 UPI se diye');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByRole('form', { name: 'Confirm payment' }).waitFor();
+    await assertNoAxeViolations(page, 'Voice payment card');
+
+    // 5. Audit page
+    await page.goto(`${baseUrl}/#/audit`, { waitUntil: 'networkidle' });
+    await page.locator('h1', { hasText: 'Where money may be leaking' }).waitFor();
+    await assertNoAxeViolations(page, 'Audit');
+
+    // 6. Supplier page + expandable bill table
+    await page.goto(`${baseUrl}/#/supplier/radha%20raman%20traders`, { waitUntil: 'networkidle' });
+    await page.locator('h1', { hasText: 'Radha Raman Traders' }).waitFor();
+    await page.locator('.ledger-entry summary').first().click();
+    await assertNoAxeViolations(page, 'Supplier detail');
+
+    // 7. Pay page + cash payment receipt
+    await page.goto(`${baseUrl}/#/pay`, { waitUntil: 'networkidle' });
+    await page.locator('h1', { hasText: 'Pay a supplier' }).waitFor();
+    await assertNoAxeViolations(page, 'Pay form');
+    await page.getByLabel('Amount (₹)').fill('500');
+    await page.locator('label.mode-card', { hasText: 'Cash' }).click();
+    await page.locator('.pay-submit').click();
+    await page.locator('h1', { hasText: 'Payment saved' }).waitFor();
+    await assertNoAxeViolations(page, 'Payment receipt');
+
+    // 8. Add bill form (validation + save)
+    await page.goto(`${baseUrl}/#/add`, { waitUntil: 'networkidle' });
+    await page.locator('h1', { hasText: 'Add a bill' }).waitFor();
+    await page.getByRole('button', { name: 'Save bill' }).click();
+    await page.locator('.error-list').waitFor();
+    await assertNoAxeViolations(page, 'Add bill validation');
+    await page.getByLabel('Supplier name').fill('Test Trader');
+    await page.getByLabel('Bill total (₹)').fill('1200');
+    await page.getByRole('button', { name: 'Save bill' }).click();
+    await page.locator('h1', { hasText: 'Test Trader' }).waitFor();
+
+    // 9. Edit saved bill flow
+    await page.locator('.ledger-entry summary').first().click();
+    await page.getByRole('link', { name: 'Edit bill' }).click();
+    await page.getByLabel('Bill number').fill('TT-42');
+    await page.getByLabel('Bill total (₹)').fill('1250');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.locator('h1', { hasText: 'Test Trader' }).waitFor();
+    await page.getByText('Bill TT-42').waitFor();
+
+    // 10. Hindi UI toggle check + Axe audit
+    await page.locator('#lang-toggle').click();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'hi');
+    await page.locator('.tab-bar a[data-route="home"]').getByText('खाता').waitFor();
+    await assertNoAxeViolations(page, 'Supplier detail (Hindi UI)');
+    await page.locator('#lang-toggle').click();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+
+    // 11. Account page
+    await page.goto(`${baseUrl}/#/account`, { waitUntil: 'networkidle' });
+    await page.locator('h1', { hasText: 'Account' }).waitFor();
+    await assertNoAxeViolations(page, 'Account');
+
+    // 12. Static policy & login routes
+    for (const route of ['/privacy.html', '/delete-account.html', '/login']) {
+      await page.goto(`${baseUrl}${route}`, { waitUntil: 'networkidle' });
+      await assertNoAxeViolations(page, route);
+    }
+
+    assert.deepEqual(pageErrors, [], `Uncaught page errors: ${pageErrors.join('; ')}`);
+    console.log('E2E + Axe accessibility checks passed across all 13 checks (incl. edit bill & Hindi UI).');
+  } finally {
+    await browser?.close();
+    server.kill();
+  }
+}
+
+await main();

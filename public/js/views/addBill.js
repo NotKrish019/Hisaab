@@ -8,6 +8,7 @@ import { supplierKey } from '../ledger.js';
 import { matchKnownSupplier } from '../supplierMatch.js';
 import { cycleText } from '../motion.js';
 import { getData } from '../store.js';
+import { t } from '../i18n.js';
 import { renderBillForm } from './billForm.js';
 
 const SCAN_STEPS = [
@@ -34,11 +35,20 @@ export function renderAddBill(view, ctx) {
   };
 
   let camera = null;
-  const closeCamera = () => {
+  let cameraTrigger = null;
+  let lastPreviewUrl = '';
+  const releasePreview = () => {
+    if (lastPreviewUrl) {
+      URL.revokeObjectURL(lastPreviewUrl);
+      lastPreviewUrl = '';
+    }
+  };
+  const closeCamera = ({ restoreFocus = false } = {}) => {
     camera?.stop();
     camera = null;
     viewfinder.hidden = true;
     chooser.hidden = false;
+    if (restoreFocus) cameraTrigger?.focus();
   };
 
   const scanImage = async (getImage) => {
@@ -48,6 +58,8 @@ export function renderAddBill(view, ctx) {
     let stopSteps = () => {};
     try {
       const image = await getImage();
+      releasePreview();
+      lastPreviewUrl = image.previewUrl;
       frame.hidden = false;
       frame.classList.add('is-scanning');
       frame.replaceChildren(
@@ -106,7 +118,7 @@ export function renderAddBill(view, ctx) {
     el('div', { class: 'viewfinder-frame' }, video, ...['tl', 'tr', 'bl', 'br'].map((corner) => el('span', { class: `scan-corner ${corner}`, 'aria-hidden': 'true' }))),
     el('p', { class: 'camera-hint' }, 'Fit the whole bill inside the corners, hold steady, then tap the button.'),
     shutter,
-    el('button', { type: 'button', class: 'button ghost block', onClick: closeCamera }, 'Cancel'),
+    el('button', { type: 'button', class: 'button ghost block', onClick: () => closeCamera({ restoreFocus: true }) }, 'Cancel'),
   );
   const openCamera = async () => {
     status.textContent = 'Starting the camera…';
@@ -122,41 +134,46 @@ export function renderAddBill(view, ctx) {
       status.textContent = cameraErrorMessage(error);
     }
   };
-  // Leaving the screen must switch the camera light off.
-  window.addEventListener('hashchange', () => camera?.stop(), { once: true });
+  // Leaving the screen must switch the camera light off and release any preview blob.
+  window.addEventListener('hashchange', () => {
+    camera?.stop();
+    releasePreview();
+  }, { once: true });
 
   const useInPageCamera = inPageCameraSupported();
   const galleryInput = el('input', {
     type: 'file',
     id: 'bill-photo',
-    class: 'visually-hidden',
+    hidden: true,
+    'aria-hidden': 'true',
     accept: 'image/jpeg,image/png,image/webp',
     // No `capture`: forcing the phone's camera app is what gets Chrome killed on low-memory phones.
     onChange: onPhotoChosen,
   });
+  cameraTrigger = useInPageCamera
+    ? el(
+        'button',
+        { type: 'button', class: 'camera-target', onClick: openCamera },
+        el('span', { class: 'camera-icon', 'aria-hidden': 'true' }),
+        el('span', { class: 'camera-title' }, t('scanWithCamera')),
+        el('span', { class: 'camera-hint' }, 'Lay the bill flat in good light. Printed bills read best.'),
+      )
+    : null;
   const chooser = el(
     'div',
     { class: 'stack' },
-    useInPageCamera
-      ? el(
-          'button',
-          { type: 'button', class: 'camera-target', onClick: openCamera },
-          el('span', { class: 'camera-icon', 'aria-hidden': 'true' }),
-          el('span', { class: 'camera-title' }, 'Scan with camera'),
-          el('span', { class: 'camera-hint' }, 'Lay the bill flat in good light. Printed bills read best.'),
-        )
-      : null,
+    cameraTrigger,
     galleryInput,
     useInPageCamera
-      ? el('label', { for: 'bill-photo', class: 'button ghost block' }, '🖼 Choose from gallery')
+      ? el('button', { type: 'button', class: 'button ghost block', onClick: () => galleryInput.click() }, t('chooseGallery'))
       : el(
-          'label',
-          { for: 'bill-photo', class: 'camera-target' },
+          'button',
+          { type: 'button', class: 'camera-target', onClick: () => galleryInput.click() },
           el('span', { class: 'camera-icon', 'aria-hidden': 'true' }),
           el('span', { class: 'camera-title' }, 'Choose the bill photo'),
           el('span', { class: 'camera-hint' }, 'Take the photo in your camera app first, then pick it here. Printed bills read best.'),
         ),
-    el('button', { type: 'button', class: 'button ghost block', onClick: () => showForm() }, 'Or type it in'),
+    el('button', { type: 'button', class: 'button ghost block', onClick: () => showForm() }, t('orTypeItIn')),
   );
 
   const photoCard = ctx.aiEnabled
@@ -172,13 +189,13 @@ export function renderAddBill(view, ctx) {
     : el(
         'section',
         { class: 'panel', 'aria-labelledby': 'scan-heading' },
-        el('h2', { id: 'scan-heading' }, 'Enter a bill'),
+        el('h2', { id: 'scan-heading' }, t('enterBillHeading')),
         el('p', { class: 'muted' }, 'Photo scanning is not available right now, so type the bill details below.'),
       );
 
   view.append(
-    el('p', { class: 'eyebrow' }, 'New entry'),
-    el('h1', { tabindex: '-1', class: 'display' }, 'Add a bill'),
+    el('p', { class: 'eyebrow' }, t('addEyebrow')),
+    el('h1', { tabindex: '-1', class: 'display' }, t('addHeading')),
     photoCard,
     formContainer,
   );

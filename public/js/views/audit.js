@@ -1,5 +1,6 @@
 import { khataMilan, moneyFound, openingBalanceBill, priceWatch } from '../audit.js';
 import { el } from '../dom.js';
+import { t } from '../i18n.js';
 import { formatDate, formatINR, todayISO } from '../format.js';
 import { KIND_LABELS } from '../layoutLearning.js';
 import { supplierKey } from '../ledger.js';
@@ -151,8 +152,8 @@ export function renderAudit(view, ctx) {
   ];
 
   view.append(
-    el('p', { class: 'eyebrow' }, 'Hisaab audit'),
-    el('h1', { tabindex: '-1', class: 'display' }, 'Where money may be leaking'),
+    el('p', { class: 'eyebrow' }, t('auditEyebrow')),
+    el('h1', { tabindex: '-1', class: 'display' }, t('auditHeading')),
     el(
       'section',
       { class: 'panel stack', 'aria-labelledby': 'found-heading' },

@@ -27,11 +27,15 @@ service cloud.firestore {
     }
 
     function optionalMoney(data, key) {
-      return !(key in data) || money(data[key]);
+      return !(key in data) || data[key] == null || money(data[key]);
     }
 
     function money(value) {
       return (value is int || value is float) && value >= 0 && value <= 100000000;
+    }
+
+    function signedMoney(value) {
+      return (value is int || value is float) && value >= -100000000 && value <= 100000000;
     }
 
     match /users/{uid} {
@@ -41,28 +45,45 @@ service cloud.firestore {
       match /bills/{billId} {
         allow read, delete: if isOwner(uid);
         allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly([
+            'id', 'createdAt', 'supplierName', 'supplierGstin', 'billNumber', 'billDate',
+            'items', 'subtotal', 'discount', 'tax', 'roundOff', 'total', 'taxIncluded',
+            'previousBalance', 'outstanding', 'isOpening', 'confidence', 'notes'
+          ])
           && request.resource.data.id == billId
           && smallText(request.resource.data.supplierName, 120)
           && request.resource.data.supplierName.size() > 0
+          && smallText(request.resource.data.billDate, 10)
           && money(request.resource.data.total)
+          && money(request.resource.data.discount)
+          && money(request.resource.data.tax)
+          && signedMoney(request.resource.data.roundOff)
+          && optionalMoney(request.resource.data, 'subtotal')
           && request.resource.data.items is list
           && request.resource.data.items.size() <= 200
           && optionalMoney(request.resource.data, 'previousBalance')
-          && optionalMoney(request.resource.data, 'outstanding');
+          && optionalMoney(request.resource.data, 'outstanding')
+          && request.resource.data.confidence in ['high', 'medium', 'low']
+          && smallText(request.resource.data.notes, 500);
       }
 
       match /payments/{paymentId} {
         allow read, delete: if isOwner(uid);
         allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['id', 'createdAt', 'supplierName', 'date', 'amount', 'mode', 'note'])
           && request.resource.data.id == paymentId
           && smallText(request.resource.data.supplierName, 120)
           && request.resource.data.supplierName.size() > 0
-          && money(request.resource.data.amount);
+          && smallText(request.resource.data.date, 10)
+          && money(request.resource.data.amount)
+          && request.resource.data.mode in ['cash', 'upi', 'cheque', 'bank']
+          && smallText(request.resource.data.note, 500);
       }
 
       match /suppliers/{supplierKey} {
         allow read, delete: if isOwner(uid);
         allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['key', 'name', 'phone', 'upi', 'gstin', 'layout', 'createdAt'])
           && request.resource.data.key == supplierKey
           && smallText(request.resource.data.name, 120)
           && smallText(request.resource.data.phone, 15)

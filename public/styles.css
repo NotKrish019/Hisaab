@@ -58,6 +58,7 @@
 
 html {
   background: var(--ink-0);
+  scroll-padding-bottom: calc(108px + env(safe-area-inset-bottom));
 }
 
 body {
@@ -70,7 +71,6 @@ body {
     radial-gradient(40rem 30rem at 110% 30%, rgb(111 195 178 / 0.08), transparent 60%),
     radial-gradient(50rem 30rem at 50% 120%, rgb(192 108 155 / 0.08), transparent 60%),
     var(--ink-0);
-  background-attachment: fixed;
   padding-bottom: calc(112px + env(safe-area-inset-bottom));
   -webkit-font-smoothing: antialiased;
 }
@@ -153,8 +153,8 @@ body {
 }
 .tagline {
   margin: 0;
-  font-size: 0.72rem;
-  letter-spacing: 0.16em;
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--cream-muted);
 }
@@ -185,7 +185,8 @@ h1.display {
   letter-spacing: -0.015em;
   margin-bottom: 18px;
 }
-h1:focus {
+h1:focus,
+h2:focus {
   outline: none;
 }
 h2 {
@@ -199,9 +200,9 @@ a {
 }
 .eyebrow {
   margin: 10px 0 2px;
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 700;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--gold);
 }
@@ -536,9 +537,9 @@ a {
   border: 1px solid var(--ink-line);
 }
 .facts dt {
-  font-size: 0.7rem;
+  font-size: 0.78rem;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--cream-muted);
 }
@@ -626,12 +627,12 @@ a {
 .stamp {
   grid-area: stamp;
   justify-self: end;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border: 2px solid currentColor;
   border-radius: 6px;
   box-shadow: inset 0 0 0 2px var(--paper), inset 0 0 0 3px currentColor;
-  font: 800 0.66rem/1.5 var(--sans);
-  letter-spacing: 0.14em;
+  font: 800 0.75rem/1.4 var(--sans);
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   transform: rotate(-7deg);
   opacity: 0.9;
@@ -819,8 +820,8 @@ a {
   box-shadow: inset 0 0 0 1.5px rgb(163 33 26 / 0.5);
 }
 .button.small {
-  min-height: 40px;
-  padding: 8px 16px;
+  min-height: 44px;
+  padding: 10px 16px;
   font-size: 0.85rem;
 }
 .button.block {
@@ -854,9 +855,9 @@ a {
   gap: 6px;
 }
 .field label {
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--cream-muted);
 }
@@ -958,8 +959,8 @@ output {
 }
 .issue strong {
   display: block;
-  font-size: 0.7rem;
-  letter-spacing: 0.14em;
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 .issue-danger {
@@ -1020,6 +1021,10 @@ output {
   color: var(--paper-muted);
 }
 
+.table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
 table {
   width: 100%;
   border-collapse: collapse;
@@ -1032,8 +1037,8 @@ td {
   border-bottom: 1px solid var(--rule-blue);
 }
 th {
-  font-size: 0.7rem;
-  letter-spacing: 0.12em;
+  font-size: 0.78rem;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--paper-muted);
 }
@@ -1063,10 +1068,6 @@ th {
 .camera-target:hover {
   transform: translateY(-2px);
   border-color: var(--gold-light);
-}
-#bill-photo:focus-visible + .camera-target {
-  outline: 3px solid var(--focus);
-  outline-offset: 3px;
 }
 .camera-icon {
   position: relative;
@@ -1289,9 +1290,9 @@ button.camera-target {
   border-radius: 999px;
   color: var(--cream-muted);
   text-decoration: none;
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   transition: color 0.2s;
 }
 .tab-bar svg {
@@ -1524,18 +1525,32 @@ html[data-nav='back']::view-transition-new(root) {
   animation: stamp 0.5s var(--ease-spring) both;
 }
 .speak-button {
+  position: relative;
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   margin: -6px -6px -6px auto;
   border: 0;
   border-radius: 50%;
   background: transparent;
   cursor: pointer;
-  font-size: 1rem;
+  font-size: 1.1rem;
 }
 .speak-button:hover {
   background: rgb(243 234 211 / 0.08);
+}
+.speak-button[aria-pressed='true'] {
+  background: rgb(217 174 85 / 0.22);
+  box-shadow: inset 0 0 0 1.5px var(--gold);
+}
+.speak-button[aria-busy='true']::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 2px solid rgb(217 174 85 / 0.25);
+  border-top-color: var(--gold-light);
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
 }
 
 /* The confirm card is a paper slip, like an entry waiting to be inked. */
@@ -1588,8 +1603,8 @@ html[data-nav='back']::view-transition-new(root) {
   display: none;
 }
 .chip {
-  min-height: 40px;
-  padding: 8px 14px;
+  min-height: 44px;
+  padding: 10px 14px;
   border: 0;
   border-radius: 999px;
   background: rgb(243 234 211 / 0.06);
@@ -1769,8 +1784,8 @@ html[data-nav='back']::view-transition-new(root) {
 .check-badge {
   display: block;
   margin: 6px 0 0;
-  font: 700 0.72rem var(--sans);
-  letter-spacing: 0.06em;
+  font: 700 0.78rem var(--sans);
+  letter-spacing: 0.05em;
 }
 .check-badge.is-checking {
   color: var(--cream-muted);
@@ -1805,8 +1820,9 @@ html[data-nav='back']::view-transition-new(root) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
-  font-size: 0.85rem;
+  min-height: 44px;
+  padding: 6px 0;
+  font-size: 0.88rem;
   font-weight: 700;
   color: var(--ok-ink);
   text-decoration: none;
@@ -1817,8 +1833,8 @@ html[data-nav='back']::view-transition-new(root) {
 .ledger-page .whatsapp-link {
   width: fit-content;
   color: var(--ok);
-  font-size: 0.78rem;
-  min-height: 28px;
+  font-size: 0.82rem;
+  min-height: 44px;
 }
 .whatsapp-dot {
   width: 10px;
@@ -1886,12 +1902,32 @@ html[data-nav='back']::view-transition-new(root) {
 .quick-amounts:empty {
   display: none;
 }
-.app-chip.is-selected {
+.app-choice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.app-choice legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font: 700 0.95rem var(--sans);
+  color: var(--cream);
+}
+.app-chip {
+  display: inline-flex;
+  align-items: center;
+}
+.app-chip:has(input:checked) {
   background: rgb(217 174 85 / 0.22);
   box-shadow: inset 0 0 0 2px var(--gold);
   color: var(--gold-light);
   font-style: normal;
   font-weight: 700;
+}
+.app-chip:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 
 /* The bill-by-bill split, drawn on ledger paper. */
@@ -1936,8 +1972,8 @@ html[data-nav='back']::view-transition-new(root) {
 .split-pick:focus-visible {
   background: rgb(35 29 18 / 0.06);
 }
-.split-row.is-untouched .split-pick {
-  opacity: 0.55;
+.split-row.is-untouched .split-title {
+  color: var(--paper-muted);
 }
 .split-date {
   font: 700 0.85rem var(--serif);
@@ -2102,7 +2138,7 @@ html[data-nav='back']::view-transition-new(root) {
   min-height: 52px;
   padding: 12px 16px;
   border-radius: 14px;
-  background: #1f8f4e;
+  background: #176e3b;
   color: #fff;
   font-size: 1rem;
 }
@@ -2134,11 +2170,35 @@ body.signed-out .tab-bar,
 body.signed-out .app-header {
   display: none;
 }
+.header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.lang-toggle {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1.5px solid rgb(217 174 85 / 0.55);
+  background: var(--ink-2);
+  color: var(--gold-light);
+  font: 600 0.85rem/1 var(--deva), var(--sans);
+  cursor: pointer;
+}
+.lang-toggle[aria-pressed='true'] {
+  background: rgb(217 174 85 / 0.16);
+  border-color: var(--gold);
+}
+.lang-toggle:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
 .account-button {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border-radius: 50%;
   border: 1.5px solid rgb(217 174 85 / 0.6);
@@ -2160,7 +2220,6 @@ body.signed-out .app-header {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
-.account-button:not([hidden]) ~ .tagline,
 .app-header:has(.account-button:not([hidden])) .tagline {
   display: none;
 }

@@ -106,8 +106,19 @@ export function checkSupplierBalance(bill, bills = [], payments = []) {
   return [...issues, { type, severity, message }];
 }
 
+let milanCache = null;
+
 /** The latest balance check per supplier: the newest bill that prints the supplier's balance. */
 export function khataMilan(bills, payments) {
+  if (
+    milanCache &&
+    milanCache.bills === bills &&
+    milanCache.billsLen === bills.length &&
+    milanCache.payments === payments &&
+    milanCache.paymentsLen === payments.length
+  ) {
+    return milanCache.result;
+  }
   const latest = new Map();
   for (const bill of bills) {
     if (claimedPrevious(bill) === null) continue;
@@ -117,9 +128,11 @@ export function khataMilan(bills, payments) {
       latest.set(key, bill);
     }
   }
-  return [...latest.entries()]
+  const result = [...latest.entries()]
     .map(([key, bill]) => ({ key, name: bill.supplierName, bill, ...compareBalance(bill, bills, payments) }))
     .sort((a, b) => Math.abs(b.difference) - Math.abs(a.difference));
+  milanCache = { bills, billsLen: bills.length, payments, paymentsLen: payments.length, result };
+  return result;
 }
 
 /** The entry that records a balance from before the shop used Hisaab. */
@@ -163,11 +176,22 @@ function priceEntries(bills, since) {
 
 const sameUnit = (a, b) => !a.unit || !b.unit || a.unit === b.unit;
 
+let watchCache = null;
+
 /**
  * Rate rises, cheaper suppliers and margins, from bills in the last `days` days.
  * `today` is an ISO date.
  */
 export function priceWatch(bills, { today, days = WINDOW_DAYS } = {}) {
+  if (
+    watchCache &&
+    watchCache.bills === bills &&
+    watchCache.billsLen === bills.length &&
+    watchCache.today === today &&
+    watchCache.days === days
+  ) {
+    return watchCache.result;
+  }
   const entries = priceEntries(bills, addDays(today, -days));
   const bySupplierItem = new Map();
   for (const entry of entries) {
@@ -221,11 +245,13 @@ export function priceWatch(bills, { today, days = WINDOW_DAYS } = {}) {
     .map((e) => ({ item: e.item, supplier: e.supplier, mrp: e.mrp, rate: e.rate, percent: Math.round(((e.mrp - e.rate) / e.mrp) * 1000) / 10 }))
     .sort((a, b) => b.percent - a.percent);
 
-  return {
+  const result = {
     rises: rises.sort((a, b) => b.extra - a.extra),
     cheaper: cheaper.sort((a, b) => b.saving - a.saving),
     margins,
   };
+  watchCache = { bills, billsLen: bills.length, today, days, result };
+  return result;
 }
 
 /* ---------- 3. Money found ---------- */
@@ -244,11 +270,23 @@ function overcharges(bills, since) {
   return found;
 }
 
+let foundCache = null;
+
 /**
  * Everything worth checking from the last 30 days, in rupees:
  * { total, overcharged, priceRises, cheaperElsewhere, balanceGaps, details }.
  */
 export function moneyFound(bills, payments, today) {
+  if (
+    foundCache &&
+    foundCache.bills === bills &&
+    foundCache.billsLen === bills.length &&
+    foundCache.payments === payments &&
+    foundCache.paymentsLen === payments.length &&
+    foundCache.today === today
+  ) {
+    return foundCache.result;
+  }
   const since = addDays(today, -MONTH_DAYS);
   const watch = priceWatch(bills, { today });
   const over = overcharges(bills, since);
@@ -261,9 +299,11 @@ export function moneyFound(bills, payments, today) {
     cheaperElsewhere: sum(watch.cheaper, 'saving'),
     balanceGaps: sum(gaps, 'difference'),
   };
-  return {
+  const result = {
     total: rupees(Object.values(parts).reduce((total, value) => total + toPaise(value), 0)),
     ...parts,
     details: { overcharges: over, rises, cheaper: watch.cheaper, gaps, margins: watch.margins },
   };
+  foundCache = { bills, billsLen: bills.length, payments, paymentsLen: payments.length, today, result };
+  return result;
 }

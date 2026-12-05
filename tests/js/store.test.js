@@ -4,7 +4,8 @@ import { buildSampleData } from '../../public/js/sampleData.js';
 import { runChecks } from '../../public/js/checks.js';
 import { buildLedgers } from '../../public/js/ledger.js';
 import {
-  addBill, addPayment, clearData, deleteBill, deletePayment, getData, loadStore, parseData, replaceData,
+  addBill, addPayment, clearData, deleteBill, deletePayment, findBill, getData, loadStore, onStoreChange, parseData,
+  replaceData, updateBill,
 } from '../../public/js/store.js';
 
 /** Minimal in-memory localStorage for Node. */
@@ -69,6 +70,43 @@ describe('store', () => {
     assert.equal(getData().bills.length, 1);
     clearData();
     assert.equal(getData().bills.length, 0);
+  });
+
+  it('updates an existing saved bill while preserving id and createdAt', () => {
+    const events = [];
+    onStoreChange((evt) => events.push(evt));
+    const added = addBill(validBill);
+    assert.ok(added.ok);
+    const id = added.record.id;
+    const found = findBill(id);
+    assert.equal(found?.total, 1768);
+
+    const updated = updateBill(id, { ...validBill, billNumber: 'INV-99', total: 2100 });
+    assert.equal(updated.ok, true);
+    assert.equal(updated.record.id, id);
+    assert.equal(updated.record.createdAt, added.record.createdAt);
+    assert.equal(updated.record.total, 2100);
+    assert.equal(findBill(id)?.billNumber, 'INV-99');
+    assert.equal(events.at(-1)?.type, 'put');
+    assert.equal(events.at(-1)?.collection, 'bills');
+
+    assert.equal(updateBill('missing-id', validBill).ok, false);
+    assert.equal(updateBill(id, { supplierName: '', total: -5 }).ok, false);
+    onStoreChange(null);
+  });
+
+  it('memoizes buildLedgers on unchanged inputs and recomputes after mutations', () => {
+    addBill(validBill);
+    const { bills, payments, suppliers } = getData();
+    const first = buildLedgers(bills, payments, suppliers);
+    const second = buildLedgers(bills, payments, suppliers);
+    assert.equal(first, second);
+
+    addPayment({ supplierName: 'Glamour Cosmetics', date: '2026-11-28', amount: 500 });
+    const after = getData();
+    const third = buildLedgers(after.bills, after.payments, after.suppliers);
+    assert.notEqual(first, third);
+    assert.equal(third[0].balanceDue, 1268);
   });
 });
 

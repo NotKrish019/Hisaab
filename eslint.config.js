@@ -16,5 +16,5 @@ export default [
   },
   { files: ['public/**/*.js'], languageOptions: { globals: globals.browser } },
   { files: ['public/sw.js'], languageOptions: { globals: globals.serviceworker } },
-  { files: ['tests/js/**/*.js', 'eslint.config.js'], languageOptions: { globals: globals.node } },
+  { files: ['tests/js/**/*.js', 'tests/e2e/**/*.mjs', 'eslint.config.js'], languageOptions: { globals: globals.node } },
 ];

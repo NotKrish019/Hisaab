@@ -2,6 +2,8 @@
  * Microphone recorder with a live level meter and automatic stop when the
  * speaker pauses, so a shopkeeper can just talk and wait.
  */
+export { blobToBase64 } from './api.js';
+
 const MIME_CANDIDATES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
 const SPEECH_LEVEL = 0.035; // RMS above this counts as speech
 const SILENCE_MS = 1600; // stop after this much quiet once speech was heard
@@ -98,13 +100,4 @@ export class Recorder {
     this.stream?.getTracks().forEach((track) => track.stop());
     this.audioContext?.close().catch(() => {});
   }
-}
-
-export function blobToBase64(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
-    reader.onerror = () => reject(new Error('Could not read the recording.'));
-    reader.readAsDataURL(blob);
-  });
 }

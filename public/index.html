@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="/styles.css" />
     <script type="module" src="/js/app.js"></script>
   </head>
-  <body>
+  <body class="signed-out">
     <a class="skip-link" href="#main">Skip to main content</a>
 
     <header class="app-header">
@@ -25,7 +25,10 @@
         </span>
       </a>
       <p class="tagline">Digital bahi-khata</p>
-      <button type="button" id="account-button" class="account-button" hidden></button>
+      <div class="header-actions">
+        <button type="button" id="lang-toggle" class="lang-toggle" lang="hi" aria-pressed="false" aria-label="हिन्दी — Switch interface language to Hindi">हिन्दी</button>
+        <button type="button" id="account-button" class="account-button" hidden></button>
+      </div>
     </header>
 
     <main id="main" tabindex="-1">

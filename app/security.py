@@ -20,6 +20,7 @@ CONTENT_SECURITY_POLICY = "; ".join(
         f"script-src 'self' {_GOOGLE_SCRIPTS}",
         "style-src 'self'",
         "img-src 'self' data: blob: https://*.googleusercontent.com https://www.gstatic.com",
+        "media-src 'self' blob:",
         # gstatic here too: the service worker fetches (and caches) the Firebase SDK,
         # and a worker's fetches are checked against connect-src, not script-src.
         "connect-src 'self' https://*.googleapis.com https://apis.google.com https://www.gstatic.com",
@@ -61,6 +62,19 @@ class UploadError(ValueError):
         self.message = message
 
 
+def validate_image_bytes(image: bytes, mime_type: object, max_bytes: int) -> bytes:
+    """Checks magic bytes and size on already-decoded or raw binary image uploads."""
+    if not isinstance(mime_type, str) or mime_type not in _SIGNATURES:
+        raise UploadError(400, "Only JPEG, PNG or WebP images are accepted.")
+    if not image:
+        raise UploadError(400, "No image was received.")
+    if len(image) > max_bytes:
+        raise UploadError(413, "The image is too large. Please use a photo under 5 MB.")
+    if len(image) < 12 or not _SIGNATURES[mime_type](image):
+        raise UploadError(400, "The file does not look like a real image.")
+    return image
+
+
 def validate_image_payload(payload: object, max_bytes: int) -> bytes:
     """Checks {imageBase64, mimeType} and returns the decoded image bytes."""
     if not isinstance(payload, dict):
@@ -77,11 +91,7 @@ def validate_image_payload(payload: object, max_bytes: int) -> bytes:
         image = base64.b64decode(data, validate=True)
     except (binascii.Error, ValueError) as error:
         raise UploadError(400, "The image data is not valid base64.") from error
-    if len(image) > max_bytes:
-        raise UploadError(413, "The image is too large. Please use a photo under 5 MB.")
-    if len(image) < 12 or not _SIGNATURES[mime_type](image):
-        raise UploadError(400, "The file does not look like a real image.")
-    return image
+    return validate_image_bytes(image, mime_type, max_bytes)
 
 
 @dataclass

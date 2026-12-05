@@ -1,5 +1,6 @@
 import { el } from '../dom.js';
 import { addDays, formatDate, formatINR, todayISO } from '../format.js';
+import { t } from '../i18n.js';
 import { buildLedgers } from '../ledger.js';
 import { initials, morphName, noteColour, stagger } from '../motion.js';
 import { buildSampleData } from '../sampleData.js';
@@ -54,7 +55,7 @@ function downloadBackup(ctx) {
   const blob = new Blob([JSON.stringify(getData(), null, 2)], { type: 'application/json' });
   const link = el('a', { href: URL.createObjectURL(blob), download: `hisaab-backup-${todayISO()}.json` });
   link.click();
-  URL.revokeObjectURL(link.href);
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   ctx.toast('Backup downloaded.');
 }
 
@@ -86,8 +87,8 @@ export function renderHome(view, ctx) {
   };
 
   view.append(
-    el('p', { class: 'eyebrow' }, 'Your bahi-khata'),
-    el('h1', { tabindex: '-1', class: 'display' }, ledgers.length ? 'Who you owe' : 'Namaste'),
+    el('p', { class: 'eyebrow' }, t('homeEyebrow')),
+    el('h1', { tabindex: '-1', class: 'display' }, ledgers.length ? t('homeHeadingDue') : t('homeHeadingEmpty')),
   );
 
   if (!ledgers.length) {
@@ -96,17 +97,13 @@ export function renderHome(view, ctx) {
         'section',
         { class: 'empty-state', 'aria-labelledby': 'start-heading' },
         bahiBook(),
-        el('h2', { id: 'start-heading' }, 'Your ledger, without the ink'),
-        el(
-          'p',
-          {},
-          'Snap a supplier bill. Hisaab reads it, keeps each supplier’s account, tells you what you owe and catches overcharges.',
-        ),
+        el('h2', { id: 'start-heading' }, t('homeEmptyTitle')),
+        el('p', {}, t('homeEmptyDesc')),
         el(
           'div',
           { class: 'row center' },
-          el('a', { class: 'button', href: '#/add' }, 'Scan your first bill'),
-          el('button', { type: 'button', class: 'button ghost', onClick: loadSample }, 'Try a sample shop'),
+          el('a', { class: 'button', href: '#/add' }, t('homeScanFirst')),
+          el('button', { type: 'button', class: 'button ghost', onClick: loadSample }, t('homeTrySample')),
         ),
       ),
       renderVoicePanel(ctx),
@@ -123,7 +120,7 @@ export function renderHome(view, ctx) {
 
     view.append(
       rupeeNote({
-        label: 'You owe in total',
+        label: t('homeYouOweTotal'),
         amount: totalDue,
         footer: `${withDues} supplier${withDues === 1 ? '' : 's'} waiting · ${thisWeek.length} bills this week (${formatINR(thisWeek.reduce((s, b) => s + b.total, 0))})`,
       }),
@@ -135,7 +132,7 @@ export function renderHome(view, ctx) {
         el(
           'div',
           { class: 'ledger-head' },
-          el('h2', { id: 'owe-heading' }, 'Khata'),
+          el('h2', { id: 'owe-heading' }, t('homeKhataHeading')),
           el('span', { class: 'ledger-head-note' }, `${ledgers.length} suppliers`),
         ),
         el('ul', { class: 'ledger-list' }, rows),
@@ -147,15 +144,15 @@ export function renderHome(view, ctx) {
     type: 'file',
     id: 'restore-file',
     accept: 'application/json,.json',
-    class: 'visually-hidden',
-    tabindex: '-1',
+    hidden: true,
+    'aria-hidden': 'true',
     onChange: (event) => restoreBackup(event, ctx),
   });
   view.append(
     el(
       'section',
       { class: 'panel stack', 'aria-labelledby': 'data-heading' },
-      el('h2', { id: 'data-heading', class: 'small-caps' }, 'Your khata is yours'),
+      el('h2', { id: 'data-heading', class: 'small-caps' }, t('homeDataHeading')),
       el('p', { class: 'muted small' }, 'Bills and payments are kept on this phone and, when you sign in, in your own account. Bill photos and voice clips go to our own server only to be read, and are never stored.'),
       el(
         'div',
@@ -163,11 +160,11 @@ export function renderHome(view, ctx) {
         el(
           'button',
           { type: 'button', class: 'button ghost small', onClick: () => downloadBackup(ctx), disabled: !bills.length && !payments.length },
-          'Download backup',
+          t('homeDownloadBackup'),
         ),
         restoreInput,
-        el('button', { type: 'button', class: 'button ghost small', onClick: () => restoreInput.click() }, 'Restore backup'),
-        ledgers.length ? el('button', { type: 'button', class: 'button ghost small', onClick: loadSample }, 'Load sample shop') : null,
+        el('button', { type: 'button', class: 'button ghost small', onClick: () => restoreInput.click() }, t('homeRestoreBackup')),
+        ledgers.length ? el('button', { type: 'button', class: 'button ghost small', onClick: loadSample }, t('homeLoadSample')) : null,
         ledgers.length
           ? el(
               'button',
@@ -181,7 +178,7 @@ export function renderHome(view, ctx) {
                   ctx.refresh();
                 },
               },
-              'Delete all data',
+              t('homeDeleteAll'),
             )
           : null,
       ),

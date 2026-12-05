@@ -10,6 +10,7 @@
 import { UPI_APP_NAMES, formatMobile, normalizeUpiId, parseUpiQr, upiPayUrl } from '../contacts.js';
 import { el, field } from '../dom.js';
 import { formatDate, formatINR, todayISO } from '../format.js';
+import { t } from '../i18n.js';
 import { allocatePayment, amountToClear, buildLedgers, supplierKey } from '../ledger.js';
 import {
   addPayment, clearPendingUpi, findSupplier, getData, getPendingUpi, saveSupplier, setPendingUpi,
@@ -54,7 +55,6 @@ function splitRows(ledger, amount, onPickBill) {
         {
           type: 'button',
           class: 'split-pick',
-          'aria-label': `Pay up to the ${formatINR(bill.total)} bill of ${formatDate(bill.billDate)}: ${formatINR(amountToClear(ledger, bill.id))}`,
           onClick: () => onPickBill(amountToClear(ledger, bill.id)),
         },
         el('span', { class: 'split-date' }, formatDate(bill.billDate).replace(/ \d{4}$/, '')),
@@ -65,6 +65,7 @@ function splitRows(ledger, amount, onPickBill) {
           el('span', { class: 'split-meta' }, `Due ${formatINR(row.dueBefore)}${row.applied > 0 ? ` · this pays ${formatINR(row.applied)}` : ''}`),
         ),
         outcome,
+        el('span', { class: 'visually-hidden' }, ` — pay ${formatINR(amountToClear(ledger, bill.id))} to clear up to this bill`),
       ),
     );
   });
@@ -92,7 +93,7 @@ function renderDone(view, ctx, { payment, ledgerBefore }) {
     : `All bills cleared${plan.advance > 0 ? `, ${formatINR(plan.advance)} kept as advance` : ''}.`;
   view.replaceChildren(
     el('p', { class: 'eyebrow' }, 'Jama · Payment'),
-    el('h1', { tabindex: '-1', class: 'display' }, 'Payment saved'),
+    el('h1', { tabindex: '-1', class: 'display' }, t('paySavedHeading')),
     el(
       'section',
       { class: 'receipt enter', 'aria-label': 'Payment receipt' },
@@ -202,7 +203,7 @@ function pendingPanel(view, ctx, ledgers, pending) {
 export function renderPayment(view, ctx, params) {
   const { bills, payments, suppliers } = getData();
   const ledgers = buildLedgers(bills, payments, suppliers);
-  view.append(el('p', { class: 'eyebrow' }, 'Jama · Payment'), el('h1', { tabindex: '-1', class: 'display' }, 'Pay a supplier'));
+  view.append(el('p', { class: 'eyebrow' }, t('payEyebrow')), el('h1', { tabindex: '-1', class: 'display' }, t('payHeading')));
 
   const pending = getPendingUpi();
   if (pending) view.append(pendingPanel(view, ctx, ledgers, pending));
@@ -262,21 +263,33 @@ export function renderPayment(view, ctx, params) {
   /* UPI details: which app, and the supplier's UPI ID. */
   const upiId = el('input', { type: 'text', inputmode: 'email', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '80', placeholder: 'e.g. radharaman@okaxis' });
   const upiNote = el('p', { class: 'field-hint', 'aria-live': 'polite' });
-  const appChips = el('div', { class: 'app-chips', role: 'radiogroup', 'aria-label': 'UPI app' });
-  const drawAppChips = () => appChips.replaceChildren(...UPI_APPS.map((app) =>
-    el('button', {
-      type: 'button',
-      class: `chip app-chip${app === upiApp ? ' is-selected' : ''}`,
-      role: 'radio',
-      'aria-checked': String(app === upiApp),
-      onClick: () => {
+  const appInputs = UPI_APPS.map((app) =>
+    el('input', {
+      type: 'radio',
+      name: 'upi-app',
+      value: app,
+      class: 'visually-hidden',
+      checked: app === upiApp,
+      onChange: () => {
         upiApp = app;
-        drawAppChips();
         refresh();
       },
-    }, UPI_APP_NAMES[app])));
+    }),
+  );
+  const appChips = el(
+    'fieldset',
+    { class: 'app-choice' },
+    el('legend', { class: 'upi-box-title' }, 'Pay with'),
+    el(
+      'div',
+      { class: 'app-chips' },
+      appInputs.map((input) =>
+        el('label', { class: 'chip app-chip' }, input, el('span', {}, UPI_APP_NAMES[input.value])),
+      ),
+    ),
+  );
   const qrInput = el('input', {
-    type: 'file', accept: 'image/*', capture: 'environment', class: 'visually-hidden', tabindex: '-1',
+    type: 'file', accept: 'image/*', capture: 'environment', hidden: true, 'aria-hidden': 'true',
     onChange: async (event) => {
       const [file] = event.target.files;
       event.target.value = '';
@@ -300,7 +313,6 @@ export function renderPayment(view, ctx, params) {
   const upiBox = el(
     'div',
     { class: 'upi-box stack' },
-    el('p', { class: 'upi-box-title' }, 'Pay with'),
     appChips,
     field({ label: 'Supplier’s UPI ID', control: upiId }),
     qrSupported()
@@ -412,7 +424,6 @@ export function renderPayment(view, ctx, params) {
   );
 
   view.append(form);
-  drawAppChips();
   refresh();
   if (params.get('voice') && !amount.value) amount.focus();
 }

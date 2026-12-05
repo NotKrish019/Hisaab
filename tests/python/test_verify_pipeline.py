@@ -214,3 +214,33 @@ def test_a_bill_that_never_adds_up_is_tried_at_most_three_times():
     ocr = AlwaysWrong()
     BillReader(ocr).read_image(np.full((600, 900, 3), 255, np.uint8))
     assert ocr.calls == 3
+
+
+def test_scale_retry_reuses_winning_rotation():
+    class SidewaysRetryOcr:
+        def __init__(self):
+            self.detect_calls = 0
+            self.seen_shapes = []
+
+        def detect(self, image):
+            self.detect_calls += 1
+            return [((0, 0), (20, 0), (20, 200), (0, 200))] * 8
+
+        def __call__(self, image):
+            self.seen_shapes.append(image.shape[:2])
+            lines = classic_bill_lines()
+            if len(self.seen_shapes) == 1:
+                return [replace(line, score=0.4) for line in lines]  # clockwise poor
+            if len(self.seen_shapes) == 2:
+                # anticlockwise upright, but wrong line qty triggers scale retry
+                return [
+                    replace(line, text="7", score=0.95) if line.text == "12" else replace(line, score=0.95)
+                    for line in lines
+                ]
+            return [replace(line, score=0.95) for line in lines]
+
+    ocr = SidewaysRetryOcr()
+    bill = BillReader(ocr).read_image(np.full((100, 60, 3), 255, np.uint8))
+    assert ocr.detect_calls == 1  # sideways check runs once, not repeated on scale retries
+    assert len(ocr.seen_shapes) == 3
+    assert bill["confidence"] == "high"

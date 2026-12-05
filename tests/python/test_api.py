@@ -44,14 +44,15 @@ def test_health_and_status(client):
 
 
 def test_serves_the_app_with_security_headers(client):
-    response = client.get("/")
-    assert response.status_code == 200
-    assert "<title>Hisaab" in response.text
-    assert "default-src 'self'" in response.headers["content-security-policy"]
-    assert response.headers["x-content-type-options"] == "nosniff"
-    assert response.headers["x-frame-options"] == "DENY"
-    assert response.headers["cache-control"] == "no-cache"
-    assert "strict-transport-security" not in response.headers
+    for path in ("/", "/login"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert "<title>Hisaab" in response.text
+        assert "default-src 'self'" in response.headers["content-security-policy"]
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["cache-control"] == "no-cache"
+        assert "strict-transport-security" not in response.headers
 
 
 def test_production_adds_hsts_and_caches_assets():
@@ -159,3 +160,36 @@ def test_settings_from_env():
     settings = Settings.from_env({"APP_ENV": "production", "SCANS_PER_MINUTE": "30", "OCR_THREADS": "nope"})
     assert settings.production and settings.scans_per_minute == 30 and settings.ocr_threads == 0
     assert Settings.from_env({"SCANS_PER_MINUTE": "-5"}).scans_per_minute == 12
+
+
+def test_scans_binary_image_with_profiles_and_gzip():
+    import json
+
+    class ProfilesReader(FakeReader):
+        def read(self, data: bytes, profiles=()) -> dict:
+            self.received.append(data)
+            self.profiles = list(profiles)
+            return {"supplierName": "Glamour Cosmetics", "total": 1768.0, "notes": "x" * 700}
+
+    reader = ProfilesReader()
+    client = client_for(reader)
+    raw = base64.b64decode(JPEG)
+    profiles_b64 = base64.b64encode(
+        json.dumps([{"name": "Glamour Cosmetics", "columns": {"qty": "qty", "rate": "rate"}}]).encode()
+    ).decode()
+    response = client.post(
+        "/api/bills/extract",
+        content=raw,
+        headers={
+            "content-type": "image/jpeg",
+            "x-hisaab-profiles": profiles_b64,
+            "accept-encoding": "gzip",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers.get("content-encoding") == "gzip"
+    assert reader.received == [raw]
+    assert len(reader.profiles) == 1 and reader.profiles[0].name == "Glamour Cosmetics"
+
+    bad = client.post("/api/bills/extract", content=base64.b64decode(PNG), headers={"content-type": "image/jpeg"})
+    assert bad.status_code == 400

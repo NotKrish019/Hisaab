@@ -4,15 +4,18 @@
   "description": "Hisaab web app (frontend). The server lives in app/ (Python).",
   "scripts": {
     "test": "node --test \"tests/js/*.test.js\"",
+    "test:e2e": "node tests/e2e/smoke.mjs",
     "coverage": "node --test --experimental-test-coverage \"tests/js/*.test.js\"",
     "lint": "eslint ."
   },
   "license": "MIT",
   "type": "module",
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",
-    "globals": "^17.14.0"
+    "globals": "^17.14.0",
+    "playwright": "^1.65.2"
   },
   "private": true,
   "engines": {

@@ -16,10 +16,11 @@ COPY app ./app
 COPY public ./public
 COPY knowledge ./knowledge
 
-# Download the OCR and speech models at build time so they are baked into the image:
+# Download the OCR, speech-to-text, and TTS models at build time so they are baked into the image:
 # no model download on cold start, and nothing large lives in the git repo.
 RUN python -c "from app.ocr import RapidOcrEngine; RapidOcrEngine()" \
- && python -c "from faster_whisper import WhisperModel as W; W('base', compute_type='int8'); W('small', compute_type='int8')"
+ && python -c "from faster_whisper import WhisperModel as W; W('base', compute_type='int8'); W('turbo', compute_type='int8')" \
+ && python -c "from app.tts import ensure_kokoro_files; ensure_kokoro_files()"
 
 # Run as an unprivileged user; models are read-only from here on.
 RUN useradd --create-home --uid 1001 hisaab

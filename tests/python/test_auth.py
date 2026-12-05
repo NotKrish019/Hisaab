@@ -152,11 +152,17 @@ def test_voice_needs_a_signed_in_user(signed_in_client):
     assert signed_in_client.post("/api/voice/transcribe", json={}).status_code in (401, 503)
 
 
-def test_without_firebase_the_app_stays_open():
-    client = TestClient(create_app(FakeReader(), Settings()))
-    assert client.get("/api/status").json()["auth"] is None
+def test_without_firebase_the_app_stays_open_in_dev_and_fails_closed_in_prod():
+    dev_client = TestClient(create_app(FakeReader(), Settings()))
+    assert dev_client.get("/api/status").json()["auth"] is None
     body = {"imageBase64": JPEG, "mimeType": "image/jpeg"}
-    assert client.post("/api/bills/extract", json=body).status_code == 200
+    assert dev_client.post("/api/bills/extract", json=body).status_code == 200
+
+    prod_client = TestClient(create_app(FakeReader(), Settings(production=True)))
+    assert prod_client.post("/api/bills/extract", json=body).status_code == 401
+
+    opted_in = TestClient(create_app(FakeReader(), Settings(production=True, allow_anonymous=True)))
+    assert opted_in.post("/api/bills/extract", json=body).status_code == 200
 
 
 def test_firebase_settings_come_from_the_environment_and_reject_markup():

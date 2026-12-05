@@ -15,6 +15,7 @@ from app.voice import (
     AudioDecodeError,
     VoiceRequest,
     VoiceTranscriber,
+    build_hotwords,
     build_prompt,
     clean_hints,
     validate_voice_payload,
@@ -220,4 +221,49 @@ def test_microphone_is_allowed_for_this_site_only():
 def test_voice_model_names_are_validated():
     settings = Settings.from_env({"VOICE_FAST_MODEL": "tiny", "VOICE_ACCURATE_MODEL": "gpt-9"})
     assert settings.voice_fast_model == "tiny"
-    assert settings.voice_accurate_model == "small"
+    assert settings.voice_accurate_model == "turbo"
+
+
+def test_build_hotwords_includes_suppliers_and_shop_terms():
+    hotwords = build_hotwords(("Glamour Cosmetics", "Balaji Hosiery"))
+    assert "Glamour Cosmetics" in hotwords
+    assert "hazaar" in hotwords and "UPI" in hotwords and "Paytm" in hotwords
+
+
+def test_transcriber_passes_hotwords_when_supported():
+    class HotwordModel:
+        supports_hotwords = True
+
+        def __init__(self):
+            self.seen_hotwords = ""
+
+        def transcribe(self, audio, prompt, hotwords=""):
+            self.seen_hotwords = hotwords
+            return "Glamour ko 5000 UPI se diye", "hi"
+
+    model = HotwordModel()
+    voice = VoiceTranscriber({"accurate": model}, decoder=lambda _: np.full(16000, 0.2, np.float32))
+    result = voice.transcribe(request("accurate", hints=("Shree Balaji",)))
+    assert result["text"] == "Glamour ko 5000 UPI se diye"
+    assert "Shree Balaji" in model.seen_hotwords
+    assert "Paytm" in model.seen_hotwords
+
+
+def test_transcribe_endpoint_accepts_binary_audio():
+    import json
+
+    voice = FakeVoice()
+    hints_b64 = base64.b64encode(json.dumps(["राधा रमन", "Glamour"]).encode("utf-8")).decode()
+    response = voice_client(voice).post(
+        "/api/voice/transcribe",
+        content=WEBM,
+        headers={
+            "content-type": "audio/webm;codecs=opus",
+            "x-hisaab-quality": "fast",
+            "x-hisaab-hints": hints_b64,
+        },
+    )
+    assert response.status_code == 200
+    assert voice.requests[0].audio == WEBM
+    assert voice.requests[0].quality == "fast"
+    assert voice.requests[0].hints == ("राधा रमन", "Glamour")

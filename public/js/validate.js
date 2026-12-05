@@ -12,6 +12,7 @@ export const LIMITS = Object.freeze({
 });
 
 export const PAYMENT_MODES = Object.freeze(['cash', 'upi', 'cheque', 'bank']);
+export const MODE_LABELS = Object.freeze({ cash: 'Cash', upi: 'UPI', cheque: 'Cheque', bank: 'Bank transfer' });
 const CONFIDENCE_LEVELS = new Set(['high', 'medium', 'low']);
 const GSTIN_PATTERN = /^[0-9]{2}[A-Z0-9]{13}$/;
 

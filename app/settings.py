@@ -51,6 +51,7 @@ def _token(env: dict[str, str], name: str) -> str:
 @dataclass(frozen=True)
 class Settings:
     production: bool = False
+    allow_anonymous: bool = False  # production refuses unauthenticated AI calls unless opted in
     max_body_bytes: int = 7 * 1024 * 1024  # base64 of a 5 MB photo, plus JSON
     max_image_bytes: int = 5 * 1024 * 1024
     scans_per_minute: int = 12
@@ -58,10 +59,14 @@ class Settings:
     ocr_threads: int = 0  # 0 = choose from CPU count
     trust_proxy: bool = True  # Cloud Run sits behind Google's front end
     voice_fast_model: str = "base"  # live captions; "" disables
-    voice_accurate_model: str = "small"  # final transcript; "" disables
+    voice_accurate_model: str = "turbo"  # final transcript (large-v3-turbo); "" disables
     max_voice_bytes: int = 1_500_000  # ~30 s of compressed speech
     voice_requests_per_minute: int = 60  # live captions send a request every few seconds
     voice_threads: int = 0  # 0 = choose from CPU count
+    tts_enabled: bool = True
+    tts_requests_per_minute: int = 30
+    tts_voice_hi: str = "hf_alpha"
+    tts_voice_en: str = "af_heart"
     # Firebase web app (Authentication + Firestore). These values are public by design:
     # they identify the project; security comes from Auth and the Firestore rules.
     firebase_api_key: str = ""
@@ -107,13 +112,18 @@ class Settings:
         env = dict(os.environ if env is None else env)
         return cls(
             production=env.get("APP_ENV", "").lower() == "production",
+            allow_anonymous=env.get("ALLOW_ANONYMOUS", "").lower() == "true",
             scans_per_minute=_int(env, "SCANS_PER_MINUTE", 12, 1, 1000),
             max_concurrent_scans=_int(env, "MAX_CONCURRENT_SCANS", 2, 1, 16),
             ocr_threads=_int(env, "OCR_THREADS", 0, 0, 64),
             trust_proxy=env.get("TRUST_PROXY", "true").lower() != "false",
             voice_fast_model=_model_name(env, "VOICE_FAST_MODEL", "base"),
-            voice_accurate_model=_model_name(env, "VOICE_ACCURATE_MODEL", "small"),
+            voice_accurate_model=_model_name(env, "VOICE_ACCURATE_MODEL", "turbo"),
             voice_threads=_int(env, "VOICE_THREADS", 0, 0, 64),
+            tts_enabled=env.get("TTS_ENABLED", "true").lower() != "false",
+            tts_requests_per_minute=_int(env, "TTS_REQUESTS_PER_MINUTE", 30, 1, 1000),
+            tts_voice_hi=_token(env, "TTS_VOICE_HI") or "hf_alpha",
+            tts_voice_en=_token(env, "TTS_VOICE_EN") or "af_heart",
             firebase_api_key=_token(env, "FIREBASE_API_KEY"),
             firebase_auth_domain=_token(env, "FIREBASE_AUTH_DOMAIN"),
             firebase_project_id=_token(env, "FIREBASE_PROJECT_ID"),

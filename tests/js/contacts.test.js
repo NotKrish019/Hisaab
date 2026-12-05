@@ -50,6 +50,15 @@ describe('new supplier by voice', () => {
     ['naya supplier Gupta Hosiery add karo', 'Gupta Hosiery'],
     ['add new supplier Radha Raman Traders, number 98765 43210', 'Radha Raman Traders'],
     ['Add a supplier called Mehta Cosmetics', 'Mehta Cosmetics'],
+    ['Priye Darshan ke naam se Trader add karo.', 'Priye Darshan'],
+    ['Priye Darshan Traders ke naam se Trader add karo.', 'Priye Darshan Traders'],
+    ['Naya trader add karo Priye Darshan', 'Priye Darshan'],
+    ['Add new trader Priye Darshan Traders', 'Priye Darshan Traders'],
+    ['Priye Darshan ko trader add karo', 'Priye Darshan'],
+    ['Priye Darshan ko add karo', 'Priye Darshan'],
+    ['Add Priye Darshan to my khata', 'Priye Darshan'],
+    ['Radha Raman Traders ko add karo', 'Radha Raman Traders'],
+    ['नया ट्रेडर जोड़ो प्रिये दर्शन', 'Priye Darshan'],
   ];
   for (const [sentence, name] of cases) {
     it(`reads "${sentence}"`, () => assert.equal(parseNewSupplier(sentence)?.name, name));
@@ -59,9 +68,12 @@ describe('new supplier by voice', () => {
     assert.equal(parseNewSupplier('नया सप्लायर जोड़ो गुप्ता कॉस्मेटिक्स नंबर 98765 43210').phone, '919876543210');
   });
 
-  it('leaves payments and questions alone', () => {
+  it('leaves payments, amounts, bills and questions alone', () => {
     assert.equal(parseNewSupplier('Glamour ko 10,000 UPI se diye'), null);
     assert.equal(parseNewSupplier('Balaji ka kitna baaki hai?'), null);
+    assert.equal(parseNewSupplier('new bill add karo'), null);
+    assert.equal(parseNewSupplier('5000 add karo'), null);
+    assert.equal(parseNewSupplier('Glamour ko 5000 add karo'), null);
   });
 
   it('becomes an add_supplier intent and spots one already in the khata', () => {
