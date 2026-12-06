@@ -540,14 +540,14 @@ Without the `FIREBASE_*` variables Hisaab runs locally without sign-in and keeps
 ### Sign-in setup (Firebase, free Spark plan)
 1. Create a project at [console.firebase.google.com](https://console.firebase.google.com), add a **Web app**, and put its config in the environment (see [`.env.example`](.env.example)).
 2. **Authentication → Sign-in method**: turn on **Google**.
-3. **Authentication → Settings → Authorized domains**: add your frontend (Netlify) domain.
+3. **Authentication → Settings → Authorized domains**: add your frontend (Vercel) domain.
 4. **Firestore Database → Create database** (production mode, region `asia-south1`), then paste [`firestore.rules`](firestore.rules) into **Rules** and publish.
 
-## Deploy (free: Netlify + Hugging Face Spaces)
+## Deploy (free: Vercel + Hugging Face Spaces)
 The app is two pieces: the static phone app in `public/` and the API with the OCR and speech models.
-- **Phone app on Netlify (free):** [`netlify.toml`](netlify.toml) publishes `public/` with security headers. [`vercel.json`](vercel.json) does the same for Vercel.
+- **Phone app on Vercel (free):** [`vercel.json`](vercel.json) publishes `public/` with security headers.
 - **API on a Hugging Face Space (free, Docker):** the [`Dockerfile`](Dockerfile) builds the FastAPI server with the models baked in. Free Spaces give 16 GB of RAM, which the OCR needs (about 750 MB per scan), unlike 512 MB hosts.
-- Set `DEFAULT_API_BASE` in [`public/js/config.js`](public/js/config.js) to the Space's URL, and `CORS_ORIGINS` on the Space to the Netlify URL.
+- Set `DEFAULT_API_BASE` in [`public/js/config.js`](public/js/config.js) to the Space's URL, and `CORS_ORIGINS` on the Space to the Vercel URL.
 
 Step by step: [`docs/DEPLOY.md`](docs/DEPLOY.md). The same image also runs on Google Cloud Run:
 ```bash

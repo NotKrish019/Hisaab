@@ -4,8 +4,8 @@ Two pieces, both on free plans, no card needed:
 
 | Piece | Host | Why |
 |---|---|---|
-| The phone app (`public/`) | **Netlify** | Static files, free CDN, security headers from `netlify.toml`. |
-| The API (OCR, speech, voice replies) | **Hugging Face Space** (Docker) | Free 2 vCPU and 16 GB RAM. Bill scanning needs about 750 MB per scan, so 512 MB hosts (Render free) run out of memory, and Netlify functions are too small. |
+| The phone app (`public/`) | **Vercel** | Static files, free CDN, security headers from `vercel.json`. |
+| The API (OCR, speech, voice replies) | **Hugging Face Space** (Docker) | Free 2 vCPU and 16 GB RAM. Bill scanning needs about 750 MB per scan, so 512 MB hosts (Render free) run out of memory, and serverless functions are too small. |
 
 Do the API first, because the app needs its URL.
 
@@ -37,7 +37,7 @@ Do the API first, because the app needs its URL.
    | `ALLOW_ANONYMOUS` | `true` (open demo; leave out and set the `FIREBASE_*` values for sign-in) |
    | `OCR_THREADS` | `2` |
    | `VOICE_THREADS` | `2` |
-   | `CORS_ORIGINS` | your Netlify URL, added in step 3 |
+   | `CORS_ORIGINS` | your Vercel URL, added in step 3 |
 5. Wait for the build (several minutes; it downloads the models). When it shows **Running**, your API address is `https://YOUR-NAME-hisaab-api.hf.space`. Check it:
    ```
    https://YOUR-NAME-hisaab-api.hf.space/healthz      {"status":"ok"}
@@ -47,24 +47,24 @@ Do the API first, because the app needs its URL.
 ## 2. Point the app at the API
 
 1. In `public/js/config.js` set `DEFAULT_API_BASE` to the Space URL (no trailing slash).
-2. In `netlify.toml` (and `vercel.json` if you use Vercel), change `https://*.hf.space` in `connect-src` to your exact Space URL.
+2. In `vercel.json`, change `https://*.hf.space` in `connect-src` to your exact Space URL.
 3. Commit and push to GitHub.
 
-## 3. The phone app on Netlify
+## 3. The phone app on Vercel
 
-1. At [app.netlify.com](https://app.netlify.com): **Add new site, Import an existing project**, pick the GitHub repo.
-2. Leave the build command empty. The publish folder is `public` (from `netlify.toml`).
-3. Deploy, then copy the site URL, for example `https://hisaab.netlify.app`.
+1. At [vercel.com/new](https://vercel.com/new), import the GitHub repo.
+2. Leave the framework as **Other**. `vercel.json` sets the output folder to `public` and no build command.
+3. Deploy, then copy the production URL, for example `https://hisaab.vercel.app`.
 
 ## 4. Link them
 
-On the Space, set `CORS_ORIGINS` to the exact Netlify URL (no trailing slash; separate several with commas). The Space restarts by itself.
+On the Space, set `CORS_ORIGINS` to the exact Vercel URL (no trailing slash; separate several with commas). The Space restarts by itself.
 
-If you use Google sign-in: set the five `FIREBASE_*` variables on the Space, and add the Netlify domain under Firebase Console, Authentication, Settings, Authorized domains.
+If you use Google sign-in: set the five `FIREBASE_*` variables on the Space, and add the Vercel domain under Firebase Console, Authentication, Settings, Authorized domains.
 
 ## 5. Check it
 
-Open the Netlify URL with the browser console open (F12):
+Open the Vercel URL with the browser console open (F12):
 1. No red CORS or CSP errors.
 2. Scan a bill photo.
 3. Say or type a payment command, and confirm the card.
@@ -81,11 +81,11 @@ Open the Netlify URL with the browser console open (F12):
 
 | Symptom | Likely cause |
 |---|---|
-| CORS error in the console | `CORS_ORIGINS` does not match the Netlify URL exactly (check `https` and trailing slash) |
-| `/api/*` returns 404 on Netlify | `DEFAULT_API_BASE` is still empty |
+| CORS error in the console | `CORS_ORIGINS` does not match the Vercel URL exactly (check `https` and trailing slash) |
+| `/api/*` returns 404 on Vercel | `DEFAULT_API_BASE` is still empty |
 | Scan or voice returns 502 or 503 | Models did not load; read the Space's **Logs** tab |
 | App shows an old version | Hard reload once; the service worker cache version is bumped on each release |
 
 ## Other hosts
 
-The same Docker image runs on Google Cloud Run (see the README). `vercel.json` is provided if you prefer Vercel for the phone app.
+The same Docker image runs on Google Cloud Run (see the README). The phone app is plain static files, so any static host would also work.
