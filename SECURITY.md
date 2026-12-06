@@ -16,7 +16,7 @@ Hisaab handles shopkeepers' bills and payment records, so the server is built to
 | Spreadsheet formula injection | CSV export neutralises cells starting with `=`, `+`, `-`, `@` | `public/js/csvExport.js` |
 | Leaked credentials | None in the repo: `.env` is git-ignored; Firebase web config is public by design and secured by Auth and rules | `.env.example` |
 | Stack traces to attackers | Generic error messages; details go to server logs only | [`app/main.py`](app/main.py) |
-| Vulnerable dependencies | Dependabot updates, `npm audit` and `pip-audit` in CI, CodeQL code scanning | [`.github/`](.github) |
+| Vulnerable dependencies | `npm audit` and `pip-audit` in CI, CodeQL code scanning | [`.github/`](.github) |
 | Container takeover | Runs as an unprivileged user; models are read-only | [`Dockerfile`](Dockerfile) |
 
 Bill photos and voice clips are processed in memory and are never written to disk or logged.
