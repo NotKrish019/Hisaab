@@ -12,7 +12,7 @@ dependencies = [
     "opencv-python-headless==5.1.0.95",
     "numpy==2.5.5",
     "faster-whisper==1.2.1",
-    "av==15.1.0",
+    "av==19.0.2",
     "kokoro-onnx==0.6.1",
     "google-auth==2.62.1",
     "pyyaml==6.0.4",
