@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Protocol
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -146,6 +147,8 @@ def create_app(
             logger.exception("Unhandled error on %s", request.url.path)
             response = _error(500, "Something went wrong. Please try again.")
         response.headers.update(SECURITY_HEADERS)
+        if settings.cors_origins:
+            response.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
         if settings.production:
             response.headers["Strict-Transport-Security"] = HSTS
         if request.url.path in NO_CACHE_PATHS:
@@ -282,6 +285,21 @@ def create_app(
         return _error(404, "Not found.")
 
     app.mount("/", StaticFiles(directory=PUBLIC_DIR, html=True), name="static")
+    if settings.cors_origins:
+        # Added last so CORS sits outermost and also wraps error/preflight responses.
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(settings.cors_origins),
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=[
+                "Authorization",
+                "Content-Type",
+                "X-Hisaab-Profiles",
+                "X-Hisaab-Quality",
+                "X-Hisaab-Hints",
+            ],
+            max_age=3600,
+        )
     return app
 
 

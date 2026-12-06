@@ -40,6 +40,17 @@ def _fingerprints(env: dict[str, str], name: str) -> tuple[str, ...]:
 
 
 _SAFE_TOKEN = re.compile(r"^[A-Za-z0-9._:-]{1,200}$")
+_SAFE_ORIGIN = re.compile(r"^https?://[A-Za-z0-9.-]+(?::\d{1,5})?$")
+
+
+def _origins(env: dict[str, str], name: str) -> tuple[str, ...]:
+    """Comma-separated allowed browser origins (e.g. a Vercel frontend URL)."""
+    origins: list[str] = []
+    for raw in env.get(name, "").split(","):
+        origin = raw.strip().rstrip("/")
+        if _SAFE_ORIGIN.match(origin) and origin not in origins:
+            origins.append(origin)
+    return tuple(origins)
 
 
 def _token(env: dict[str, str], name: str) -> str:
@@ -77,6 +88,7 @@ class Settings:
     # Android app (Trusted Web Activity) that may open this site full-screen, without a URL bar.
     android_package: str = ""
     android_cert_fingerprints: tuple[str, ...] = ()
+    cors_origins: tuple[str, ...] = ()
 
     @property
     def asset_links(self) -> list[dict]:
@@ -131,4 +143,5 @@ class Settings:
             firebase_messaging_sender_id=_token(env, "FIREBASE_MESSAGING_SENDER_ID"),
             android_package=_package(env, "ANDROID_PACKAGE"),
             android_cert_fingerprints=_fingerprints(env, "ANDROID_CERT_SHA256"),
+            cors_origins=_origins(env, "CORS_ORIGINS"),
         )

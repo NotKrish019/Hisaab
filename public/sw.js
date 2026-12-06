@@ -1,8 +1,8 @@
 // Network-first service worker: always fresh when online, still opens offline.
-const CACHE = 'hisaab-v25';
+const CACHE = 'hisaab-v26';
 const SHELL = [
   '/', '/index.html', '/login', '/styles.css', '/icon.svg', '/manifest.webmanifest',
-  '/js/app.js', '/js/api.js', '/js/assistant.js', '/js/audit.js', '/js/csvExport.js', '/js/i18n.js', '/js/layoutLearning.js', '/js/intent.js', '/js/recorder.js', '/js/speech.js', '/js/checks.js', '/js/camera.js', '/js/cloud.js', '/js/contacts.js', '/js/firebase.js', '/js/dom.js', '/js/format.js', '/js/image.js', '/js/itemMemory.js',
+  '/js/app.js', '/js/api.js', '/js/assistant.js', '/js/audit.js', '/js/config.js', '/js/csvExport.js', '/js/i18n.js', '/js/layoutLearning.js', '/js/intent.js', '/js/recorder.js', '/js/speech.js', '/js/checks.js', '/js/camera.js', '/js/cloud.js', '/js/contacts.js', '/js/firebase.js', '/js/dom.js', '/js/format.js', '/js/image.js', '/js/itemMemory.js',
   '/js/ledger.js', '/js/motion.js', '/js/sampleData.js', '/js/store.js', '/js/supplierMatch.js', '/js/validate.js',
   '/img/guilloche.svg', '/img/thread.svg', '/img/icon-192.png', '/privacy.html', '/delete-account.html',
   '/js/views/account.js', '/js/views/addBill.js', '/js/views/audit.js', '/js/views/billForm.js', '/js/views/components.js', '/js/views/home.js',

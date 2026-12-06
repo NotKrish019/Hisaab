@@ -1,0 +1,40 @@
+# Render Blueprint for Hisaab's FastAPI + self-hosted ML backend (RapidOCR + Whisper + Kokoro TTS).
+# Plan note:
+#   - `standard` (2 GB RAM) runs RapidOCR + Whisper base + Kokoro cleanly (or turbo with tighter concurrency).
+#   - Free tier (512 MB RAM) will OOM if Whisper large-v3-turbo loads; on 512 MB set VOICE_FAST_MODEL="",
+#     VOICE_ACCURATE_MODEL="", TTS_ENABLED="false" to keep OCR scanning light, or use Standard/Pro.
+services:
+  - type: web
+    name: hisaab-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: standard
+    region: singapore
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: ALLOW_ANONYMOUS
+        value: "true"
+      - key: CORS_ORIGINS
+        sync: false # Set to your Vercel URL, e.g. https://hisaab.vercel.app
+      - key: OCR_THREADS
+        value: "2"
+      - key: VOICE_THREADS
+        value: "2"
+      - key: VOICE_FAST_MODEL
+        value: base
+      - key: VOICE_ACCURATE_MODEL
+        value: turbo
+      - key: TTS_ENABLED
+        value: "true"
+      - key: FIREBASE_API_KEY
+        sync: false
+      - key: FIREBASE_AUTH_DOMAIN
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_APP_ID
+        sync: false
+      - key: FIREBASE_MESSAGING_SENDER_ID
+        sync: false

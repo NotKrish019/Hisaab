@@ -440,8 +440,8 @@ flowchart LR
 ## Testing
 
 ```bash
-python -m pytest --cov            # 347 tests (346 unit/API + 1 real-OCR integration)
-npm install && npm test           # 251 unit tests: ledger, checks, audit, layout learning, export, storage, sync, voice, i18n, PWA cache
+python -m pytest --cov            # 348 tests (347 unit/API + 1 real-OCR integration)
+npm install && npm test           # 252 unit tests: ledger, checks, audit, layout learning, export, storage, sync, voice, i18n, config, PWA cache
 npm run test:e2e                  # headless Chromium E2E + Axe WCAG 2.1 AA audit across all screens
 ruff check . && npx eslint .      # lint (both clean)
 ```
@@ -508,11 +508,13 @@ Without the `FIREBASE_*` variables Hisaab runs locally without sign-in and keeps
 3. **Authentication → Settings → Authorized domains**: add your Cloud Run domain.
 4. **Firestore Database → Create database** (production mode, region `asia-south1`), then paste [`firestore.rules`](firestore.rules) into **Rules** and publish.
 
-## Deploy (Google Cloud Run)
+## Deploy (Vercel + Render, or Cloud Run)
+- **Split deploy (Vercel + Render):** [`vercel.json`](vercel.json) serves `public/` with strict CSP headers, and [`render.yaml`](render.yaml) builds [`Dockerfile`](Dockerfile) for FastAPI + OCR/Whisper/Kokoro with `CORS_ORIGINS` support. Set `DEFAULT_API_BASE` in [`public/js/config.js`](public/js/config.js) to your Render URL and follow [`docs/DEPLOY.md`](docs/DEPLOY.md).
+- **Single-container (Google Cloud Run):**
 ```bash
 gcloud run deploy hisaab --source . --region asia-south1 --memory 4Gi --cpu 2 --cpu-boost --concurrency 4 \
   --max-instances 2 --timeout 300 --allow-unauthenticated \
   --set-env-vars ALLOW_ANONYMOUS=true
 ```
-Or pass `FIREBASE_API_KEY=...` (without `ALLOW_ANONYMOUS=true`) for Google sign-in + multi-device Firestore sync; see [docs/DEPLOY.md](docs/DEPLOY.md). OCR, Whisper, and Kokoro TTS models are downloaded during the image build, so the repo stays small and cold starts need no downloads.
+Or pass `FIREBASE_API_KEY=...` (without `ALLOW_ANONYMOUS=true`) for Google sign-in + multi-device Firestore sync; see [`docs/DEPLOY.md`](docs/DEPLOY.md). OCR, Whisper, and Kokoro TTS models are downloaded during the image build, so the repo stays small and cold starts need no downloads.
 To save memory, set `VOICE_ACCURATE_MODEL=` (empty) to run voice with the fast model only.

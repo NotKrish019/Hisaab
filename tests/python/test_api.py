@@ -193,3 +193,26 @@ def test_scans_binary_image_with_profiles_and_gzip():
 
     bad = client.post("/api/bills/extract", content=base64.b64decode(PNG), headers={"content-type": "image/jpeg"})
     assert bad.status_code == 400
+
+
+def test_cors_origins_and_cross_origin_headers():
+    settings = Settings.from_env(
+        {"CORS_ORIGINS": " https://hisaab.vercel.app/ , javascript:alert(1) , http://localhost:3000 "}
+    )
+    assert settings.cors_origins == ("https://hisaab.vercel.app", "http://localhost:3000")
+
+    client = TestClient(create_app(FakeReader(), settings))
+    preflight = client.options(
+        "/api/bills/extract",
+        headers={"origin": "https://hisaab.vercel.app", "access-control-request-method": "POST"},
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == "https://hisaab.vercel.app"
+
+    allowed = client.get("/api/status", headers={"origin": "https://hisaab.vercel.app"})
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == "https://hisaab.vercel.app"
+    assert allowed.headers["cross-origin-resource-policy"] == "cross-origin"
+
+    denied = client.get("/api/status", headers={"origin": "https://evil.example.com"})
+    assert "access-control-allow-origin" not in denied.headers

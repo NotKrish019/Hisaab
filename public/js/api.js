@@ -1,3 +1,5 @@
+import { apiUrl } from './config.js';
+
 let tokenProvider = null;
 
 /** Encodes a Blob/File as raw base64 (without the data-URL prefix). */
@@ -54,7 +56,7 @@ export async function fetchStatus(timeoutMs = 2500) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch('/api/status', { signal: controller.signal });
+    const response = await fetch(apiUrl('/api/status'), { signal: controller.signal });
     return response.ok
       ? await response.json()
       : { aiEnabled: false, voiceEnabled: false, ttsEnabled: false, offline: true };
@@ -72,14 +74,14 @@ export async function extractBill({ blob, base64, mimeType, profiles = [] }) {
     // Bill layouts this shop taught Hisaab, so the server can read those suppliers' bills right.
     const encodedProfiles = profiles.length ? encodeHeaderJson(profiles) : '';
     if (blob && encodedProfiles.length <= 16_384) {
-      response = await postBinary('/api/bills/extract', {
+      response = await postBinary(apiUrl('/api/bills/extract'), {
         blob,
         mimeType,
         headers: encodedProfiles ? { 'X-Hisaab-Profiles': encodedProfiles } : {},
       });
     } else {
       const imageBase64 = base64 ?? (await blobToBase64(blob));
-      response = await postJson('/api/bills/extract', { imageBase64, mimeType, supplierProfiles: profiles });
+      response = await postJson(apiUrl('/api/bills/extract'), { imageBase64, mimeType, supplierProfiles: profiles });
     }
   } catch {
     throw new Error(
@@ -99,7 +101,7 @@ export async function transcribeAudio({ blob, base64, mimeType, hints = [], qual
   try {
     const encodedHints = hints.length ? encodeHeaderJson(hints) : '';
     if (blob && encodedHints.length <= 16_384) {
-      response = await postBinary('/api/voice/transcribe', {
+      response = await postBinary(apiUrl('/api/voice/transcribe'), {
         blob,
         mimeType,
         headers: {
@@ -109,7 +111,7 @@ export async function transcribeAudio({ blob, base64, mimeType, hints = [], qual
       });
     } else {
       const audioBase64 = base64 ?? (await blobToBase64(blob));
-      response = await postJson('/api/voice/transcribe', { audioBase64, mimeType, hints, quality });
+      response = await postJson(apiUrl('/api/voice/transcribe'), { audioBase64, mimeType, hints, quality });
     }
   } catch {
     throw new Error(
@@ -125,7 +127,7 @@ export async function transcribeAudio({ blob, base64, mimeType, hints = [], qual
 
 /** Generates natural Hinglish/English speech WAV from our self-hosted Kokoro TTS server. */
 export async function synthesizeSpeech({ text, language = 'hi' }) {
-  const response = await postJson('/api/voice/speak', { text, language });
+  const response = await postJson(apiUrl('/api/voice/speak'), { text, language });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new Error(body.error || 'Could not generate speech.');
