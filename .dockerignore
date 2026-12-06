@@ -16,7 +16,7 @@ eslint.config.js
 package*.json
 requirements-dev.txt
 vercel.json
-render.yaml
+netlify.toml
 .devcert
 .coverage
 firestore.rules

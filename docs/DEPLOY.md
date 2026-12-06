@@ -1,60 +1,91 @@
-# Deploying Hisaab (Vercel Frontend + Render Backend, or Single-Container Cloud Run)
+# Deploying Hisaab for free
 
-Hisaab supports **two deployment architectures** cleanly out of the box:
+Two pieces, both on free plans, no card needed:
 
-1. **Split Deploy (Vercel + Render)** — Configured via [`vercel.json`](../vercel.json) + [`render.yaml`](../render.yaml):
-   - **Frontend (`public/`) on Vercel**: Instant global CDN for the PWA (`Build Command` empty, `Output Directory: public`, strict CSP & security headers).
-   - **Backend (`app/` + ML models) on Render**: Uses Docker ([`Dockerfile`](../Dockerfile)) to run FastAPI, PP-OCRv6 (`RapidOCR`), Hinglish Whisper (`faster-whisper`), and Kokoro-82M neural TTS with CORS + `Cross-Origin-Resource-Policy: cross-origin` preconfigured. *(Netlify serverless functions are too small/short-lived for ONNX + Whisper weights, so Render Docker is the right backend choice.)*
-2. **Unified Single-Container Deploy (Google Cloud Run)** — One origin serving both `public/` and `/api/*`.
+| Piece | Host | Why |
+|---|---|---|
+| The phone app (`public/`) | **Netlify** | Static files, free CDN, security headers from `netlify.toml`. |
+| The API (OCR, speech, voice replies) | **Hugging Face Space** (Docker) | Free 2 vCPU and 16 GB RAM. Bill scanning needs about 750 MB per scan, so 512 MB hosts (Render free) run out of memory, and Netlify functions are too small. |
 
----
+Do the API first, because the app needs its URL.
 
-## Option 1 — Deploy Frontend on Vercel + Backend on Render
+## 1. The API on a Hugging Face Space
 
-### Step 1: Deploy Backend on Render
-1. Go to [dashboard.render.com](https://dashboard.render.com/) → **New + → Blueprint** (or **New + → Web Service**).
-2. Connect your GitHub repository (`NotKrish019/Hisaab`, branch `main`). Render automatically detects [`render.yaml`](../render.yaml) and [`Dockerfile`](../Dockerfile).
-3. **Important RAM note for Render:**
-   - **Standard (`2 GB` RAM) / Pro (`4 GB` RAM)**: Recommended — holds `RapidOCR` + `Kokoro-82M` + `Whisper base` cleanly (`Whisper large-v3-turbo` needs a 4 GB plan and the Docker build argument `WHISPER_MODELS="base turbo"`).
-   - **Free (`512 MB` RAM)**: Too small for the models. If testing on `512 MB`, temporarily set `VOICE_FAST_MODEL=""` and `VOICE_ACCURATE_MODEL=""` (keeping manual/OCR + Web Speech).
-4. Keep `ALLOW_ANONYMOUS=true` (for open public/reviewer demo without Google sign-in), or set all 5 `FIREBASE_*` env vars if enabling login.
-5. Once live, copy your Render backend URL, e.g.:
-   `https://hisaab-api.onrender.com`
-6. Verify it in a browser or curl:
+1. Create a free account at [huggingface.co](https://huggingface.co) and make an access token with **Write** access (Settings, Access Tokens).
+2. **New Space**: name `hisaab-api`, SDK **Docker** (blank template), hardware **CPU basic (free)**, visibility Public.
+3. On your computer, fill the Space with this project. The Space has its own `README.md` (with the Space settings); keep it.
    ```bash
-   curl https://hisaab-api.onrender.com/healthz   # {"status":"ok"}
-   curl https://hisaab-api.onrender.com/api/status
+   git clone https://huggingface.co/spaces/YOUR-NAME/hisaab-api hf-space
+   cd hf-space
+   git remote add github https://github.com/NotKrish019/Hisaab.git
+   git fetch github main
+   git checkout github/main -- .
+   git checkout HEAD -- README.md
+   git add -A && git commit -m "Add Hisaab API" && git push
+   ```
+   When asked for a password, paste your access token. Make sure the Space's `README.md` starts with:
+   ```
+   ---
+   title: Hisaab API
+   sdk: docker
+   app_port: 7860
+   ---
+   ```
+4. In the Space, **Settings, Variables and secrets**, add these as variables:
+   | Name | Value |
+   |---|---|
+   | `ALLOW_ANONYMOUS` | `true` (open demo; leave out and set the `FIREBASE_*` values for sign-in) |
+   | `OCR_THREADS` | `2` |
+   | `VOICE_THREADS` | `2` |
+   | `CORS_ORIGINS` | your Netlify URL, added in step 3 |
+5. Wait for the build (several minutes; it downloads the models). When it shows **Running**, your API address is `https://YOUR-NAME-hisaab-api.hf.space`. Check it:
+   ```
+   https://YOUR-NAME-hisaab-api.hf.space/healthz      {"status":"ok"}
+   https://YOUR-NAME-hisaab-api.hf.space/api/status   aiEnabled, voiceEnabled, ttsEnabled should be true
    ```
 
-### Step 2: Point Frontend at Render & Deploy on Vercel
-1. Update **one line** in [`public/js/config.js`](../public/js/config.js) to your Render URL (no trailing slash) and push to `main`:
-   ```js
-   export const DEFAULT_API_BASE = 'https://hisaab-api.onrender.com';
-   ```
-   *(Direct cross-origin calls avoid Vercel Hobby's 4.5 MB upload proxy cap and 10 s function timeout.)*
-2. Go to [vercel.com/new](https://vercel.com/new) → Import `NotKrish019/Hisaab`.
-3. [`vercel.json`](../vercel.json) automatically sets `Framework: Other`, empty build command, `Output Directory: public`, `/login` SPA rewrite, and security headers (`connect-src` already permits `https://*.onrender.com`). Deploy!
-4. Copy your Vercel URL, e.g. `https://hisaab.vercel.app`.
+## 2. Point the app at the API
 
-### Step 3: Allow Your Vercel Origin in Render CORS
-1. Go back to **Render Dashboard → hisaab-api → Environment**.
-2. Set `CORS_ORIGINS` to your exact Vercel URL (no trailing slash, comma-separated if multiple):
-   ```
-   https://hisaab.vercel.app
-   ```
-3. *(If using Firebase Sign-In instead of `ALLOW_ANONYMOUS=true`)*: Add your `hisaab.vercel.app` domain under **Firebase Console → Authentication → Settings → Authorized domains**.
-4. Open `https://hisaab.vercel.app` and verify bill scanning, voice transcription, TTS (`Kokoro`), Hindi UI toggle, and bill editing all work end-to-end.
+1. In `public/js/config.js` set `DEFAULT_API_BASE` to the Space URL (no trailing slash).
+2. In `netlify.toml` (and `vercel.json` if you use Vercel), change `https://*.hf.space` in `connect-src` to your exact Space URL.
+3. Commit and push to GitHub.
 
----
+## 3. The phone app on Netlify
 
-## Option 2 — Single-Container Deploy (Google Cloud Run)
+1. At [app.netlify.com](https://app.netlify.com): **Add new site, Import an existing project**, pick the GitHub repo.
+2. Leave the build command empty. The publish folder is `public` (from `netlify.toml`).
+3. Deploy, then copy the site URL, for example `https://hisaab.netlify.app`.
 
-If you later want frontend + backend on one `*.run.app` origin (`DEFAULT_API_BASE = ''`), run inside **Google Cloud Shell**:
+## 4. Link them
 
-```bash
-git clone https://github.com/NotKrish019/Hisaab.git && cd Hisaab
-gcloud run deploy hisaab --source . --region asia-south1 \
-  --memory 4Gi --cpu 2 --cpu-boost --concurrency 4 \
-  --max-instances 2 --min-instances 0 --timeout 300 \
-  --allow-unauthenticated --set-env-vars ALLOW_ANONYMOUS=true
-```
+On the Space, set `CORS_ORIGINS` to the exact Netlify URL (no trailing slash; separate several with commas). The Space restarts by itself.
+
+If you use Google sign-in: set the five `FIREBASE_*` variables on the Space, and add the Netlify domain under Firebase Console, Authentication, Settings, Authorized domains.
+
+## 5. Check it
+
+Open the Netlify URL with the browser console open (F12):
+1. No red CORS or CSP errors.
+2. Scan a bill photo.
+3. Say or type a payment command, and confirm the card.
+4. Switch to Hindi.
+5. Reload with the network off; the app should still open.
+
+## Free-plan behaviour to expect
+
+- A free Space goes to sleep after about two days with no visits. The first scan after that waits for it to wake (a minute or two). Open the app yourself shortly before showing it to anyone.
+- A scan takes several seconds on 2 CPUs.
+- Whisper `base` is used for voice. `large-v3-turbo` needs more memory than the free Space comfortably gives.
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| CORS error in the console | `CORS_ORIGINS` does not match the Netlify URL exactly (check `https` and trailing slash) |
+| `/api/*` returns 404 on Netlify | `DEFAULT_API_BASE` is still empty |
+| Scan or voice returns 502 or 503 | Models did not load; read the Space's **Logs** tab |
+| App shows an old version | Hard reload once; the service worker cache version is bumped on each release |
+
+## Other hosts
+
+The same Docker image runs on Google Cloud Run (see the README). `vercel.json` is provided if you prefer Vercel for the phone app.

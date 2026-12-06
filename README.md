@@ -104,7 +104,7 @@ flowchart LR
         UI --> Logic --> Local
     end
 
-    subgraph Server["Our FastAPI server in Docker (Render, Cloud Run or any container host); stores nothing"]
+    subgraph Server["Our FastAPI server in Docker (Hugging Face Spaces, Cloud Run or any container host); stores nothing"]
         API["API + security layer<br/>token check · rate limits · CSP"]
         OCR["Bill reader<br/>PP-OCRv6 + parser + self-check"]
         STT["Speech-to-text<br/>Whisper base / small"]
@@ -540,16 +540,17 @@ Without the `FIREBASE_*` variables Hisaab runs locally without sign-in and keeps
 ### Sign-in setup (Firebase, free Spark plan)
 1. Create a project at [console.firebase.google.com](https://console.firebase.google.com), add a **Web app**, and put its config in the environment (see [`.env.example`](.env.example)).
 2. **Authentication → Sign-in method**: turn on **Google**.
-3. **Authentication → Settings → Authorized domains**: add your frontend (Vercel) domain.
+3. **Authentication → Settings → Authorized domains**: add your frontend (Netlify) domain.
 4. **Firestore Database → Create database** (production mode, region `asia-south1`), then paste [`firestore.rules`](firestore.rules) into **Rules** and publish.
 
-## Deploy (Vercel + Render, or Cloud Run)
-- **Split deploy (Vercel + Render):** [`vercel.json`](vercel.json) serves `public/` with strict CSP headers, and [`render.yaml`](render.yaml) builds [`Dockerfile`](Dockerfile) for FastAPI + OCR/Whisper/Kokoro with `CORS_ORIGINS` support. Set `DEFAULT_API_BASE` in [`public/js/config.js`](public/js/config.js) to your Render URL and follow [`docs/DEPLOY.md`](docs/DEPLOY.md).
-- **Single-container (Google Cloud Run):**
+## Deploy (free: Netlify + Hugging Face Spaces)
+The app is two pieces: the static phone app in `public/` and the API with the OCR and speech models.
+- **Phone app on Netlify (free):** [`netlify.toml`](netlify.toml) publishes `public/` with security headers. [`vercel.json`](vercel.json) does the same for Vercel.
+- **API on a Hugging Face Space (free, Docker):** the [`Dockerfile`](Dockerfile) builds the FastAPI server with the models baked in. Free Spaces give 16 GB of RAM, which the OCR needs (about 750 MB per scan), unlike 512 MB hosts.
+- Set `DEFAULT_API_BASE` in [`public/js/config.js`](public/js/config.js) to the Space's URL, and `CORS_ORIGINS` on the Space to the Netlify URL.
+
+Step by step: [`docs/DEPLOY.md`](docs/DEPLOY.md). The same image also runs on Google Cloud Run:
 ```bash
-gcloud run deploy hisaab --source . --region asia-south1 --memory 4Gi --cpu 2 --cpu-boost --concurrency 4 \
-  --max-instances 2 --timeout 300 --allow-unauthenticated \
-  --set-env-vars ALLOW_ANONYMOUS=true
+gcloud run deploy hisaab --source . --region asia-south1 --memory 4Gi --cpu 2 --cpu-boost --concurrency 4   --max-instances 2 --timeout 300 --allow-unauthenticated --set-env-vars ALLOW_ANONYMOUS=true
 ```
-Or pass `FIREBASE_API_KEY=...` (without `ALLOW_ANONYMOUS=true`) for Google sign-in + multi-device Firestore sync; see [`docs/DEPLOY.md`](docs/DEPLOY.md). OCR, Whisper, and Kokoro TTS models are downloaded during the image build, so the repo stays small and cold starts need no downloads.
-To save memory, set `VOICE_ACCURATE_MODEL=` (empty) to run voice with the fast model only.
+Pass the `FIREBASE_*` variables (without `ALLOW_ANONYMOUS=true`) for Google sign-in and multi-device sync. Whisper `base` is baked into the image; `large-v3-turbo` needs a host with 4 GB or more and the build argument `WHISPER_MODELS="base turbo"`.

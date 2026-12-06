@@ -117,3 +117,21 @@ def test_production_without_sign_in_or_opt_in_refuses_ai_calls():
     client = make_client(FakeOk(), production=True, allow_anonymous=False)
     response = client.post("/api/bills/extract", json={"imageBase64": JPEG, "mimeType": "image/jpeg"})
     assert response.status_code == 401
+
+
+def test_static_host_configs_ship_the_same_core_headers():
+    """netlify.toml and vercel.json must keep the browser protections the API itself sends."""
+    import json
+    import tomllib
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    netlify = tomllib.loads((root / "netlify.toml").read_text(encoding="utf-8"))
+    vercel = json.loads((root / "vercel.json").read_text(encoding="utf-8"))
+    assert netlify["build"]["publish"] == "public"
+    netlify_headers = next(h["values"] for h in netlify["headers"] if h["for"] == "/*")
+    vercel_headers = {h["key"]: h["value"] for h in vercel["headers"][0]["headers"]}
+    for name in ("Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy"):
+        assert netlify_headers[name] == vercel_headers[name]
+    assert "unsafe-inline" not in netlify_headers["Content-Security-Policy"]
+    assert "frame-ancestors 'none'" in netlify_headers["Content-Security-Policy"]

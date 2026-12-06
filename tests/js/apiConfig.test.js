@@ -15,8 +15,8 @@ describe('api config', () => {
 
     globalThis.document = {
       querySelector: (selector) =>
-        selector === 'meta[name="hisaab-api-base"]' ? { content: 'https://hisaab-api.onrender.com///' } : null,
+        selector === 'meta[name="hisaab-api-base"]' ? { content: 'https://me-hisaab-api.hf.space///' } : null,
     };
-    assert.equal(apiUrl('/api/status'), 'https://hisaab-api.onrender.com/api/status');
+    assert.equal(apiUrl('/api/status'), 'https://me-hisaab-api.hf.space/api/status');
   });
 });

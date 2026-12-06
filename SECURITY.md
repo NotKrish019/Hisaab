@@ -33,7 +33,7 @@ For real use, set the `FIREBASE_*` variables and leave `ALLOW_ANONYMOUS` unset. 
 ## Known limits
 
 - Rate-limit counters live in memory, one set per server instance. Running several instances multiplies the budget.
-- The CSP allows `https://*.onrender.com` in `connect-src` so the Vercel frontend can reach a Render backend. Replace it with your exact backend host in `vercel.json` once it is known.
+- The CSP allows `https://*.hf.space` in `connect-src` so the static frontend can reach the API on Hugging Face Spaces. Replace it with your exact Space host in `netlify.toml` and `vercel.json` once it is known.
 
 ## Reporting a problem
 

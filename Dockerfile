@@ -1,10 +1,10 @@
-# Production image for Google Cloud Run.
+# Production image: runs on Hugging Face Spaces, Cloud Run, Render or any Docker host.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     APP_ENV=production \
-    PORT=8080 \
+    PORT=7860 \
     HF_HOME=/app/models
 
 WORKDIR /app
@@ -27,11 +27,11 @@ RUN python -c "from app.ocr import RapidOcrEngine; RapidOcrEngine()" \
  && python -c "from app.tts import ensure_kokoro_files; ensure_kokoro_files()"
 
 # Run as an unprivileged user; models are read-only from here on.
-RUN useradd --create-home --uid 1001 hisaab \
+RUN useradd --create-home --uid 1000 hisaab \
  && chown -R hisaab:hisaab /app/models
 USER hisaab
 ENV HOME=/home/hisaab \
     HF_HUB_OFFLINE=1
 
-EXPOSE 8080
+EXPOSE 7860
 CMD ["sh", "-c", "exec uvicorn --factory app.main:create_production_app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]
