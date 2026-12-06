@@ -18,6 +18,7 @@ from app.profiles import SupplierProfile
 from app.verify import verify
 
 MAX_SIDE = 2000  # larger photos add time but not accuracy
+ORIENTATION_SIDE = 1000  # the sideways check needs box shapes only, so a smaller picture is enough
 
 
 class ImageDecodeError(ValueError):
@@ -65,6 +66,14 @@ def read_upi_qr(image: np.ndarray) -> str:
 
 def _mean_score(lines: list[OcrLine]) -> float:
     return fmean(line.score for line in lines) if lines else 0.0
+
+
+def _for_orientation_check(image: np.ndarray) -> np.ndarray:
+    """A shrunken copy for the box-only sideways check: about a quarter of the detection time."""
+    scale = ORIENTATION_SIDE / max(image.shape[:2])
+    if scale >= 1.0:
+        return image
+    return cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
 
 
 def is_sideways(quads: list) -> bool:
@@ -131,7 +140,7 @@ class BillReader:
         detect = getattr(self._ocr, "detect", None)
         best: list[OcrLine] = []
         best_rotation: int | None = None
-        if detect is not None and is_sideways(detect(image)):
+        if detect is not None and is_sideways(detect(_for_orientation_check(image))):
             tries: tuple[int, ...] = (cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE)
         else:
             best = self._ocr(image)

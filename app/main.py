@@ -17,11 +17,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.concurrency import run_in_threadpool
 
 from app.auth import FirebaseTokenVerifier
 from app.gate import AccessGate
 from app.http_io import error_response
+from app.lazy import LazyModel, warm_up_in_order
 from app.profiles import SupplierProfile
 from app.routes import bills_router, speech_router, voice_router
 from app.security import HSTS, SECURITY_HEADERS
@@ -156,24 +156,21 @@ def create_production_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        threads = settings.ocr_threads or None
-        app.state.reader = BillReader(RapidOcrEngine(threads=threads))
+        app.state.reader = BillReader(RapidOcrEngine(threads=settings.ocr_threads or None))
         logger.info("OCR models loaded")
+        # Speech and text-to-speech load in the background: the page and scanning answer at once.
+        slow_models = []
         if settings.voice_fast_model or settings.voice_accurate_model:
-            try:
-                voice_threads = settings.voice_threads or min(8, os.cpu_count() or 2)
-                app.state.voice = await run_in_threadpool(
-                    load_whisper, settings.voice_fast_model, settings.voice_accurate_model, voice_threads
-                )
-                logger.info("Speech models loaded")
-            except Exception:  # the app still works without voice
-                logger.exception("Speech models failed to load; voice entry is disabled")
+            voice_threads = settings.voice_threads or min(8, os.cpu_count() or 2)
+            app.state.voice = LazyModel(
+                "Speech",
+                lambda: load_whisper(settings.voice_fast_model, settings.voice_accurate_model, voice_threads),
+            )
+            slow_models.append(app.state.voice)
         if settings.tts_enabled:
-            try:
-                app.state.tts = await run_in_threadpool(load_tts, settings.tts_voice_hi, settings.tts_voice_en)
-                logger.info("TTS model loaded")
-            except Exception:  # falls back to browser speechSynthesis
-                logger.exception("TTS model failed to load; neural voice playback is disabled")
+            app.state.tts = LazyModel("TTS", lambda: load_tts(settings.tts_voice_hi, settings.tts_voice_en))
+            slow_models.append(app.state.tts)
+        warm_up_in_order(slow_models)
         yield
 
     return create_app(reader=None, settings=settings, lifespan=lifespan)
