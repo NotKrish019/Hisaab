@@ -469,18 +469,32 @@ flowchart LR
 - **The bookkeeping runs on the phone**: no server round-trip to open the khata, check a bill or understand a voice command, and ledger/audit aggregations (`buildLedgers`, `khataMilan`, `priceWatch`, `moneyFound`) are memoized on store updates.
 - Photos are resized once on the phone (`2,000 px`, matching the server limit) and uploaded along with voice clips as **raw binary streams** (no `+33%` base64 bloat), while FastAPI applies `GZipMiddleware` to responses.
 - **No duplicate voice uploads**: live captions polish incrementally only when audio grows, and finishing reuses live drafts with a single `accurate` pass (plus adaptive `beam_size` for short CPU clips).
-- **Sideways detection & downscale-first retries**: a box-only detection pass decides whether to rotate before full OCR, winning rotation is reused, QR detection reuses a cached detector on the prepared image, and retries try `0.8×` before upscaling.
-- **TTS feels instant**: Kokoro-82M warms up at startup and the browser prefetches voice replies in the background with in-flight deduplication.
-- Models are baked into the container image, so there are no downloads at start-up, and the server is stateless, so the host can scale it to zero.
+- **Sideways detection & downscale-first retries**: a box-only detection pass on a 1,000 px copy decides whether to rotate before full OCR (about 0.8 s instead of 3.2 s per scan, same results), the winning rotation is reused, and retries try `0.8×` before upscaling.
+- **Fast cold start**: the OCR model loads at start-up; the speech and text-to-speech models load in the background right after, so the page and bill scanning answer straight away. A voice request that arrives first simply waits for its model. In the Docker image the models are baked in, so nothing is downloaded at start-up.
+- **TTS feels instant**: the browser prefetches voice replies in the background with in-flight deduplication.
+- The server is stateless, so the host can scale it to zero.
 - Network-first service worker; the pinned Firebase SDK is cached for offline starts.
+
+### Measured performance
+
+One CPU thread (the free Vercel function), 2,000 px photos, the four sample bills in `sample-bills/`:
+
+| Step | Time |
+|---|---|
+| Sideways check (detect only) | 0.8 s (was 3.2 s) |
+| Scan of an upright bill | 11-14 s |
+| Scan of a sideways bill (two rotations tried) | about 34 s |
+| Server ready after start-up | about 2 s (speech and TTS load after) |
+
+Smaller photos were tried and rejected: at 1,600 px or less, results changed on 3 of 4 bills and retries made scans slower, so 2,000 px stays. A faster CPU scales these numbers down almost linearly.
 
 ## Testing
 
 ```bash
-python -m pytest --cov            # 372 tests, 94% line coverage of app/ (CI fails below 85%)
-npm install && npm run coverage   # 252 unit tests, ~91% line coverage (CI fails below 80%): ledger, checks, audit, layout learning, export, storage, sync, voice, i18n, config, PWA cache
-npm run test:e2e                  # headless Chromium E2E + Axe WCAG 2.1 AA audit across all screens + keyboard-only navigation
-ruff check . && npx eslint .      # lint (both clean)
+python -m pytest --cov            # 381 tests, 94% line coverage of app/ (CI fails below 85%)
+npm install && npm run coverage   # 258 unit tests, ~89% line coverage (CI fails below 80%): ledger, checks, audit, layout learning, export, storage, sync, voice, i18n, config, PWA cache
+npm run test:e2e                  # headless Chromium E2E + Axe audit (WCAG 2.2 AA + best practice) across all screens, incl. sign-in + keyboard-only navigation
+ruff check . && mypy && npx eslint .   # lint, type check (mypy) and complexity limits: all clean
 ```
 
 What is covered:
@@ -513,7 +527,11 @@ public/              Mobile-first PWA (vanilla JS, no framework, no build step)
   js/speech.js       Kokoro neural TTS playback cache with Web Speech fallback
   js/views/          Screens: login, home, audit, add/edit bill, bill form, supplier, pay, voice, voiceCards
 app/                 Python FastAPI server (stateless)
-  main.py            Routes, security middleware
+  main.py            Assembles the app: pages, security headers, CORS, start-up
+  gate.py            Sign-in check and rate limits for the AI endpoints
+  routes.py          Bill scan, voice transcription and speech endpoints
+  http_io.py         Error responses and bounded request-body reading
+  lazy.py            Speech/TTS models that load in the background
   auth.py            Firebase ID token verification
   ocr.py             PP-OCRv6 via RapidOCR / ONNX Runtime
   pipeline.py        Photo clean-up, orientation, OCR → parse → verify

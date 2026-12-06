@@ -9,13 +9,14 @@ Hisaab handles shopkeepers' bills and payment records, so the server is built to
 | Someone reads another shop's khata | Firestore rules allow a user to touch only `users/{their uid}`, and check record shapes and sizes | [`firestore.rules`](firestore.rules) |
 | Someone calls the AI endpoints without signing in | Firebase ID tokens are verified on every request (signature, project, issuer, expiry) | [`app/auth.py`](app/auth.py) |
 | Malicious or oversized uploads | Type allow-list, magic-byte check, strict base64, size limit enforced while streaming, audio container checks | [`app/security.py`](app/security.py), [`app/voice.py`](app/voice.py) |
-| Using the open demo to burn server CPU | Per-caller rate limits, **one shared global budget** for all callers, concurrency caps, `Retry-After` on refusals | `admit()` in [`app/main.py`](app/main.py) |
+| Using the open demo to burn server CPU | Per-caller rate limits, **one shared global budget** for all callers, concurrency caps, `Retry-After` on refusals | `AccessGate` in [`app/gate.py`](app/gate.py) |
 | Script injection (XSS) | Strict CSP (no inline script or style), all text written with `textContent`, every stored or cloud record re-validated | [`app/security.py`](app/security.py), `public/js/` |
 | Clickjacking, sniffing, referrer leaks | `frame-ancestors 'none'`, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, HSTS in production | [`app/security.py`](app/security.py) |
 | Cross-site calls to the API | CORS allows only the exact origins listed in `CORS_ORIGINS`; origins are format-checked | [`app/settings.py`](app/settings.py) |
 | Spreadsheet formula injection | CSV export neutralises cells starting with `=`, `+`, `-`, `@` | `public/js/csvExport.js` |
 | Leaked credentials | None in the repo: `.env` is git-ignored; Firebase web config is public by design and secured by Auth and rules | `.env.example` |
-| Stack traces to attackers | Generic error messages; details go to server logs only | `app/main.py` |
+| Stack traces to attackers | Generic error messages; details go to server logs only | [`app/main.py`](app/main.py) |
+| Vulnerable dependencies | Dependabot updates, `npm audit` and `pip-audit` in CI, CodeQL code scanning | [`.github/`](.github) |
 | Container takeover | Runs as an unprivileged user; models are read-only | [`Dockerfile`](Dockerfile) |
 
 Bill photos and voice clips are processed in memory and are never written to disk or logged.
@@ -37,4 +38,4 @@ For real use, set the `FIREBASE_*` variables and leave `ALLOW_ANONYMOUS` unset. 
 
 ## Reporting a problem
 
-Open a GitHub issue, or email the repository owner, with steps to reproduce. Please do not include real shop data.
+Use GitHub's private [security advisory form](https://github.com/NotKrish019/Hisaab/security/advisories/new) (also listed in [`security.txt`](public/.well-known/security.txt)), or open an issue for anything that is not sensitive. Please include steps to reproduce and do not include real shop data.
