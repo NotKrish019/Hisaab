@@ -182,6 +182,32 @@ async function main() {
     assert.ok(await page.getByRole('link', { name: 'Privacy policy' }).isVisible());
     await assertNoAxeViolations(page, 'Sign-in screen');
 
+    // 12c. Scanning: with the server's AI "on" (mocked), a chosen photo fills in the bill form
+    const scannedBill = {
+      supplierName: 'Scan Test Traders', supplierGstin: '', supplierPhone: '', supplierUpi: '', billNumber: 'ST-1',
+      billDate: '2026-11-29', items: [{ name: 'Soap', qty: 2, unit: '', rate: 50, amount: 100 }], subtotal: 100,
+      discount: 0, tax: 0, roundOff: 0, total: 100, taxIncluded: false, confidence: 'high', notes: '',
+    };
+    await page.route('**/api/status', (route) => route.fulfill({ json: { aiEnabled: true, voiceEnabled: false, ttsEnabled: false, auth: null } }));
+    await page.route('**/api/bills/extract', (route) => route.fulfill({ json: { bill: scannedBill } }));
+    await page.goto(`${baseUrl}/#/add`, { waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'networkidle' });
+    const photo = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 120;
+      canvas.height = 80;
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, 120, 80);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await page.locator('#bill-photo').setInputFiles({ name: 'bill.png', mimeType: 'image/png', buffer: Buffer.from(photo, 'base64') });
+    await page.waitForFunction(() => document.querySelector('input[list]')?.value === 'Scan Test Traders');
+    assert.match(await page.locator('.status-line').first().innerText(), /Done\. Check the numbers/);
+    await assertNoAxeViolations(page, 'Scanned bill form');
+    await page.unroute('**/api/status');
+    await page.unroute('**/api/bills/extract');
+
     // 13. Keyboard only: skip link comes first, every tab-bar link can be reached and shows a focus ring
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
     // The app moves focus into the page after a route change, so check the skip link is first in order.
