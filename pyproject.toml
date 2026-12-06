@@ -3,6 +3,20 @@ name = "hisaab"
 version = "1.0.0"
 description = "Snap a supplier bill, track what you owe, catch overcharges. Self-hosted OCR, no external AI API."
 requires-python = ">=3.11"
+# Vercel installs from here; keep in step with requirements.txt (a test checks this).
+dependencies = [
+    "fastapi==0.165.0",
+    "uvicorn==0.55.0",
+    "rapidocr==3.10.0",
+    "onnxruntime==1.32.0",
+    "opencv-python-headless==5.1.0.95",
+    "numpy==2.5.5",
+    "faster-whisper==1.2.1",
+    "av==15.1.0",
+    "kokoro-onnx==0.6.1",
+    "google-auth==2.62.1",
+    "pyyaml==6.0.4",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]

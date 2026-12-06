@@ -142,3 +142,15 @@ def test_static_files_are_left_to_the_cdn_on_vercel():
     assert api_only.get("/healthz").json() == {"status": "ok"}
     assert api_only.get("/").status_code == 404
     assert api_only.get("/api/status").status_code == 200
+
+
+def test_pyproject_and_requirements_list_the_same_dependencies():
+    """Vercel installs from pyproject.toml and Docker from requirements.txt; a mismatch breaks one deploy."""
+    import tomllib
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    declared = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
+    lines = (root / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    pinned = [line.split("#")[0].strip() for line in lines if line.split("#")[0].strip()]
+    assert declared == pinned
