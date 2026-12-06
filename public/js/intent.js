@@ -516,61 +516,81 @@ export function parseUpiApp(text) {
 
 const HINGLISH = /\b(ko|ka|ki|ke|hai|diye|diya|kitna|se|baaki|baki|hazaar|hazar|nakad|aaj|kal|dena|hafte|kab|kya)\b/;
 
-/**
- * Turns a sentence into an intent:
- *   add_supplier | record_payment | supplier_due | paid_till | last_payment | week_due | total_due | top_due | unknown
- * `currentSupplierKey` fills in the supplier when the shopkeeper is already on that page.
- */
-export function understand(text, { suppliers = [], today, currentSupplierKey = null }) {
+/** Everything the intent rules below read, worked out once per sentence. */
+function readSentence(text, { suppliers, today, currentSupplierKey }) {
   const normal = normalizeText(text);
-  const language = HINGLISH.test(normal) || /[ऀ-ॿ]/.test(text) ? 'hi' : 'en';
   const amount = parseAmount(text);
   const mode = parseMode(text);
   const match = matchSupplier(text, suppliers);
   const fallback = suppliers.find((s) => s.key === currentSupplierKey) ?? null;
   const supplier = match.supplier ?? (match.alternatives.length ? null : fallback);
-  const isQuestion = QUESTION.test(normal) && !(amount && PAY_WORDS.test(normal) && !/\?/.test(text));
-  const base = { language, supplier, alternatives: match.alternatives, amount, mode, transcript: text };
+  const language = HINGLISH.test(normal) || /[ऀ-ॿ]/.test(text) ? 'hi' : 'en';
+  return {
+    text, normal, amount, mode, match, supplier, suppliers, today,
+    isQuestion: QUESTION.test(normal) && !(amount && PAY_WORDS.test(normal) && !/\?/.test(text)),
+    base: { language, supplier, alternatives: match.alternatives, amount, mode, transcript: text },
+  };
+}
 
-  if (!normal) return { ...base, intent: 'unknown' };
+function addSupplierIntent({ text, suppliers, base }) {
   const newSupplier = parseNewSupplier(text);
-  if (newSupplier) {
-    const key = tokensOf(newSupplier.name).join(' ');
-    const existing = key ? suppliers.find((s) => tokensOf(s.name).join(' ') === key) ?? null : null;
-    // A near-identical name is probably the same supplier misheard; say so before adding a duplicate.
-    const similar = key && !existing ? matchSupplier(newSupplier.name, suppliers).supplier : null;
-    return {
-      ...base, intent: 'add_supplier', supplier: existing, newSupplier, existing, similar,
-      missing: newSupplier.name ? [] : ['name'],
-    };
-  }
-  // "I want to pay 2000 to Radha Raman" / "Radha Raman ko 2000 bhejne hain": a payment still
-  // to be made. It opens the pay screen; "diye" / "paid" (already handed over) only records it.
-  if (amount && WANT_TO_PAY.test(normal) && !/\b(kitna|kitne|kitni|how much)\b/.test(normal)) {
-    return {
-      ...base,
-      intent: 'make_payment',
-      date: today,
-      mode: parseUpiApp(text) ? 'upi' : mode, // null: the pay screen asks cash or UPI
-      upiApp: parseUpiApp(text),
-      missing: supplier ? [] : ['supplier'],
-    };
-  }
-  if (!isQuestion && amount && (PAY_WORDS.test(normal) || mode || supplier)) {
-    const missing = [];
-    if (!supplier) missing.push('supplier');
-    return { ...base, intent: 'record_payment', date: parseDate(text, today) ?? today, mode: mode ?? 'cash', missing };
-  }
-  if (isQuestion || /\b(baaki|baki|bacha|owe|due|dues|balance|outstanding|udhaar|udhar|pending|dena)\b/.test(normal)) {
-    if (TOP.test(normal)) return { ...base, intent: 'top_due' };
-    if (WEEK.test(normal) && !match.supplier) return { ...base, intent: 'week_due' };
-    if (TOTAL.test(normal) && !match.supplier) return { ...base, intent: 'total_due' };
-    if (supplier) {
-      if (LAST_PAYMENT.test(normal)) return { ...base, intent: 'last_payment' };
-      if (PAID_TILL.test(normal)) return { ...base, intent: 'paid_till' };
-      return { ...base, intent: 'supplier_due' };
-    }
-    return { ...base, intent: 'total_due' };
-  }
-  return { ...base, intent: 'unknown' };
+  if (!newSupplier) return null;
+  const key = tokensOf(newSupplier.name).join(' ');
+  const existing = key ? suppliers.find((s) => tokensOf(s.name).join(' ') === key) ?? null : null;
+  // A near-identical name is probably the same supplier misheard; say so before adding a duplicate.
+  const similar = key && !existing ? matchSupplier(newSupplier.name, suppliers).supplier : null;
+  return {
+    ...base, intent: 'add_supplier', supplier: existing, newSupplier, existing, similar,
+    missing: newSupplier.name ? [] : ['name'],
+  };
+}
+
+// "I want to pay 2000 to Radha Raman" / "Radha Raman ko 2000 bhejne hain": a payment still
+// to be made. It opens the pay screen; "diye" / "paid" (already handed over) only records it.
+function makePaymentIntent({ text, normal, amount, mode, supplier, today, base }) {
+  if (!(amount && WANT_TO_PAY.test(normal) && !/\b(kitna|kitne|kitni|how much)\b/.test(normal))) return null;
+  return {
+    ...base,
+    intent: 'make_payment',
+    date: today,
+    mode: parseUpiApp(text) ? 'upi' : mode, // null: the pay screen asks cash or UPI
+    upiApp: parseUpiApp(text),
+    missing: supplier ? [] : ['supplier'],
+  };
+}
+
+function recordPaymentIntent({ text, normal, amount, mode, supplier, isQuestion, today, base }) {
+  if (isQuestion || !amount || !(PAY_WORDS.test(normal) || mode || supplier)) return null;
+  const missing = supplier ? [] : ['supplier'];
+  return { ...base, intent: 'record_payment', date: parseDate(text, today) ?? today, mode: mode ?? 'cash', missing };
+}
+
+const OWES = /\b(baaki|baki|bacha|owe|due|dues|balance|outstanding|udhaar|udhar|pending|dena)\b/;
+
+function dueQuestionIntent({ normal, match, supplier, isQuestion, base }) {
+  if (!(isQuestion || OWES.test(normal))) return null;
+  if (TOP.test(normal)) return { ...base, intent: 'top_due' };
+  if (WEEK.test(normal) && !match.supplier) return { ...base, intent: 'week_due' };
+  if (TOTAL.test(normal) && !match.supplier) return { ...base, intent: 'total_due' };
+  if (!supplier) return { ...base, intent: 'total_due' };
+  if (LAST_PAYMENT.test(normal)) return { ...base, intent: 'last_payment' };
+  if (PAID_TILL.test(normal)) return { ...base, intent: 'paid_till' };
+  return { ...base, intent: 'supplier_due' };
+}
+
+/**
+ * Turns a sentence into an intent:
+ *   add_supplier | record_payment | supplier_due | paid_till | last_payment | week_due | total_due | top_due | unknown
+ * `currentSupplierKey` fills in the supplier when the shopkeeper is already on that page.
+ * The rules run in order and the first one that fits wins.
+ */
+export function understand(text, { suppliers = [], today, currentSupplierKey = null }) {
+  const sentence = readSentence(text, { suppliers, today, currentSupplierKey });
+  if (!sentence.normal) return { ...sentence.base, intent: 'unknown' };
+  return (
+    addSupplierIntent(sentence) ??
+    makePaymentIntent(sentence) ??
+    recordPaymentIntent(sentence) ??
+    dueQuestionIntent(sentence) ?? { ...sentence.base, intent: 'unknown' }
+  );
 }

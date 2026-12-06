@@ -170,3 +170,19 @@ describe('understand', () => {
     assert.equal(understand('', ctx).intent, 'unknown');
   });
 });
+
+describe('understand: whole words only', () => {
+  it('does not read "due" inside another word as a question about dues', () => {
+    assert.equal(understand('underdue', ctx).intent, 'unknown');
+  });
+
+  it('asking "how much" while naming an amount is a question, not a payment to make', () => {
+    assert.notEqual(understand('I want to pay 2000 to Shree Balaji Hosiery how much', ctx).intent, 'make_payment');
+  });
+
+  it('keeps each kind of due question apart', () => {
+    assert.equal(understand('Shree Balaji Hosiery ka kitna baaki hai', ctx).intent, 'supplier_due');
+    assert.equal(understand('total kitna baaki hai', ctx).intent, 'total_due');
+    assert.equal(understand('Shree Balaji Hosiery ko last payment kab diya', ctx).intent, 'last_payment');
+  });
+});

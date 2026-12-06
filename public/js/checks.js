@@ -17,59 +17,58 @@ const itemKey = (name) => String(name ?? '').toLowerCase().replace(/[^a-z0-9]+/g
 const billNumberKey = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 
+/** One item line: qty × rate (less its discount %) against the amount the bill printed. */
+function lineIssue(item) {
+  if (!isNumber(item.qty) || !isNumber(item.rate) || !isNumber(item.amount)) return null;
+  // Tally-style bills take the line's discount % off qty × rate.
+  const grossPaise = Math.round(item.qty * item.rate * 100);
+  const discounted = isNumber(item.discountPct) ? Math.round(grossPaise * (1 - item.discountPct / 100)) : grossPaise;
+  const expectedPaise =
+    Math.abs(toPaise(item.amount) - discounted) < Math.abs(toPaise(item.amount) - grossPaise) ? discounted : grossPaise;
+  const differencePaise = toPaise(item.amount) - expectedPaise;
+  if (Math.abs(differencePaise) <= TOLERANCE_PAISE) return null;
+  return {
+    type: 'line_mismatch',
+    severity: differencePaise > 0 ? 'danger' : 'warning',
+    message: `${item.name || 'An item'}: ${item.qty} × ${formatINR(item.rate)}${expectedPaise !== grossPaise ? ` less ${item.discountPct}%` : ''} = ${formatINR(expectedPaise / 100)}, but the bill shows ${formatINR(item.amount)} (${differencePaise > 0 ? 'overcharged' : 'undercharged'} by ${formatINR(Math.abs(differencePaise) / 100)}).`,
+  };
+}
+
+/** The printed subtotal against the sum of the item amounts. */
+function subtotalIssue(bill, itemsPaise) {
+  if (itemsPaise === null || !isNumber(bill.subtotal)) return null;
+  const differencePaise = toPaise(bill.subtotal) - itemsPaise;
+  if (Math.abs(differencePaise) <= TOLERANCE_PAISE) return null;
+  return {
+    type: 'subtotal_mismatch',
+    severity: differencePaise > 0 ? 'danger' : 'warning',
+    message: `Items add up to ${formatINR(itemsPaise / 100)}, but the subtotal says ${formatINR(bill.subtotal)}.`,
+  };
+}
+
+/** The printed total against subtotal − discount + tax + round-off. */
+function totalIssue(bill, itemsPaise) {
+  const basePaise = isNumber(bill.subtotal) ? toPaise(bill.subtotal) : itemsPaise;
+  if (basePaise === null || !isNumber(bill.total)) return null;
+  // On MRP-based bills GST is already inside the item amounts, so it is not added again.
+  const addedTaxPaise = bill.taxIncluded ? 0 : toPaise(bill.tax);
+  const expectedPaise = basePaise - toPaise(bill.discount) + addedTaxPaise + toPaise(bill.roundOff);
+  const differencePaise = toPaise(bill.total) - expectedPaise;
+  if (Math.abs(differencePaise) <= TOLERANCE_PAISE) return null;
+  const formula = bill.taxIncluded ? 'Subtotal − discount + round-off' : 'Subtotal − discount + tax + round-off';
+  return {
+    type: 'total_mismatch',
+    severity: differencePaise > 0 ? 'danger' : 'warning',
+    message: `${formula} = ${formatINR(expectedPaise / 100)}, but the bill total is ${formatINR(bill.total)}.`,
+  };
+}
+
 /** Verifies qty × rate per line, the items subtotal and the final total. */
 export function checkArithmetic(bill) {
-  const issues = [];
   const items = bill.items ?? [];
-
-  for (const item of items) {
-    if (!isNumber(item.qty) || !isNumber(item.rate) || !isNumber(item.amount)) continue;
-    // Tally-style bills take the line's discount % off qty × rate.
-    const grossPaise = Math.round(item.qty * item.rate * 100);
-    const discounted = isNumber(item.discountPct) ? Math.round(grossPaise * (1 - item.discountPct / 100)) : grossPaise;
-    const expectedPaise =
-      Math.abs(toPaise(item.amount) - discounted) < Math.abs(toPaise(item.amount) - grossPaise) ? discounted : grossPaise;
-    const differencePaise = toPaise(item.amount) - expectedPaise;
-    if (Math.abs(differencePaise) > TOLERANCE_PAISE) {
-      issues.push({
-        type: 'line_mismatch',
-        severity: differencePaise > 0 ? 'danger' : 'warning',
-        message: `${item.name || 'An item'}: ${item.qty} × ${formatINR(item.rate)}${expectedPaise !== grossPaise ? ` less ${item.discountPct}%` : ''} = ${formatINR(expectedPaise / 100)}, but the bill shows ${formatINR(item.amount)} (${differencePaise > 0 ? 'overcharged' : 'undercharged'} by ${formatINR(Math.abs(differencePaise) / 100)}).`,
-      });
-    }
-  }
-
   const allLinesPriced = items.length > 0 && items.every((item) => isNumber(item.amount));
   const itemsPaise = allLinesPriced ? items.reduce((sum, item) => sum + toPaise(item.amount), 0) : null;
-
-  if (itemsPaise !== null && isNumber(bill.subtotal)) {
-    const differencePaise = toPaise(bill.subtotal) - itemsPaise;
-    if (Math.abs(differencePaise) > TOLERANCE_PAISE) {
-      issues.push({
-        type: 'subtotal_mismatch',
-        severity: differencePaise > 0 ? 'danger' : 'warning',
-        message: `Items add up to ${formatINR(itemsPaise / 100)}, but the subtotal says ${formatINR(bill.subtotal)}.`,
-      });
-    }
-  }
-
-  const basePaise = isNumber(bill.subtotal) ? toPaise(bill.subtotal) : itemsPaise;
-  if (basePaise !== null && isNumber(bill.total)) {
-    // On MRP-based bills GST is already inside the item amounts, so it is not added again.
-    const addedTaxPaise = bill.taxIncluded ? 0 : toPaise(bill.tax);
-    const expectedPaise = basePaise - toPaise(bill.discount) + addedTaxPaise + toPaise(bill.roundOff);
-    const differencePaise = toPaise(bill.total) - expectedPaise;
-    if (Math.abs(differencePaise) > TOLERANCE_PAISE) {
-      const formula = bill.taxIncluded ? 'Subtotal − discount + round-off' : 'Subtotal − discount + tax + round-off';
-      issues.push({
-        type: 'total_mismatch',
-        severity: differencePaise > 0 ? 'danger' : 'warning',
-        message: `${formula} = ${formatINR(expectedPaise / 100)}, but the bill total is ${formatINR(bill.total)}.`,
-      });
-    }
-  }
-
-  return issues;
+  return [...items.map(lineIssue), subtotalIssue(bill, itemsPaise), totalIssue(bill, itemsPaise)].filter(Boolean);
 }
 
 /** Flags a bill that has already been entered (same bill number, or same date and total). */

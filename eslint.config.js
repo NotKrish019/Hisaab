@@ -12,6 +12,8 @@ export default [
       eqeqeq: 'error',
       'prefer-const': 'error',
       'no-var': 'error',
+      complexity: ['error', 25],
+      'max-depth': ['error', 5],
     },
   },
   { files: ['public/**/*.js'], languageOptions: { globals: globals.browser } },
