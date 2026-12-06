@@ -59,6 +59,167 @@ function itemRow(item, index, onRemove, { mrpPricing = false } = {}) {
   );
 }
 
+/** The bill's inputs, created once; the form reads them back whenever something changes. */
+function createBillFields(bill, initial) {
+  const phone = phoneField({ value: supplierPhone(bill.supplierName) || initial.supplierPhone || '', label: 'Supplier’s WhatsApp (optional)' });
+  const datalistId = uid('suppliers');
+  const supplierName = el('input', { type: 'text', value: bill.supplierName, required: true, list: datalistId, autocomplete: 'off' });
+  // A UPI QR printed on the bill: saved with the supplier so they can be paid by UPI later.
+  const scannedUpi = normalizeUpiId(initial.supplierUpi);
+
+  let phoneTouched = false;
+  phone.input.addEventListener('input', (event) => {
+    if (event.isTrusted) phoneTouched = true;
+  });
+  supplierName.addEventListener('change', () => {
+    const saved = supplierPhone(supplierName.value);
+    if (saved && !phoneTouched) phone.input.value = formatMobile(saved);
+  });
+
+  return {
+    datalistId,
+    supplierName,
+    phone,
+    scannedUpi,
+    upiNote: scannedUpi ? el('p', { class: 'field-hint' }, `UPI QR on the bill: ${scannedUpi} (saved for paying them)`) : null,
+    billNumber: el('input', { type: 'text', value: bill.billNumber, autocomplete: 'off' }),
+    billDate: el('input', { type: 'date', value: bill.billDate || todayISO(), required: true, max: '2100-12-31' }),
+    subtotal: numberInput(bill.subtotal),
+    discount: numberInput(bill.discount || ''),
+    tax: numberInput(bill.tax || ''),
+    taxIncluded: el('input', { type: 'checkbox', checked: Boolean(bill.taxIncluded) }),
+    roundOff: numberInput(bill.roundOff || '', { min: null }),
+    // The supplier's own account printed on the bill ("PREV.BAL", "TOTAL O/S"), for khata milan.
+    previousBalance: numberInput(bill.previousBalance ?? ''),
+    outstanding: numberInput(bill.outstanding ?? ''),
+    total: numberInput(bill.total, { required: true }),
+    notes: el('textarea', { rows: '2', maxlength: '500' }, bill.notes),
+  };
+}
+
+/** The editable item rows, with add and remove. `onChange` runs after a row is removed. */
+function createItemEditor(items, mrpPricing, onChange) {
+  const container = el('div');
+  const read = () =>
+    [...container.querySelectorAll('.item-row')].map((row) =>
+      Object.fromEntries([...row.querySelectorAll('[data-key]')].map((input) => [input.dataset.key, input.value])),
+    );
+  const render = (list) => {
+    container.replaceChildren(
+      ...list.map((item, index) =>
+        itemRow(item, index, () => {
+          const remaining = read().filter((_, i) => i !== index);
+          render(remaining.length ? remaining : [{}]);
+          onChange();
+          container.querySelector('input')?.focus();
+        }, { mrpPricing }),
+      ),
+    );
+  };
+  render(items.length ? items : [{}]);
+  const addButton = el('button', {
+    type: 'button',
+    class: 'button secondary small',
+    onClick: () => {
+      render([...read(), {}]);
+      container.querySelector('.item-row:last-child input')?.focus();
+    },
+  }, t('addItem'));
+  return { container, read, addButton };
+}
+
+const aiNoteFor = (initial, bill) =>
+  initial.fromAi
+    ? el(
+        'div',
+        { class: `issue issue-${bill.confidence === 'high' ? 'info' : 'warning'}` },
+        el('strong', {}, `Scanned · ${bill.confidence} confidence`),
+        bill.notes || (bill.confidence === 'high' ? 'All the totals add up. Glance over the numbers, then save.' : 'Please check every number against the paper bill before saving.'),
+      )
+    : null;
+
+const errorList = (errors) => el('ul', {}, errors.map((error) => el('li', {}, error)));
+
+function showErrors(errorBox, ...content) {
+  errorBox.replaceChildren(...content);
+  errorBox.focus();
+}
+
+/**
+ * After a bill is saved, remembers what it taught: the supplier's phone, UPI and GSTIN, and their
+ * printed column layout (saved from a first bill; refined from the shopkeeper's corrections later).
+ * Returns a sentence for the confirmation toast, or ''.
+ */
+function rememberSupplier({ initial, bill, record, number, scannedUpi }) {
+  const knownFormat = Object.keys(findSupplier(record.supplierName)?.layout?.columns ?? {}).length > 0;
+  const format = initial.layout && !knownFormat ? learnFormat(initial.layout, record.items) : null;
+  const learned = format ?? (initial.layout && knownFormat ? learnLayout(initial.layout, record.items) : null);
+  if (number || scannedUpi || bill.supplierGstin || learned) {
+    saveSupplier({
+      name: record.supplierName,
+      phone: number,
+      upi: scannedUpi,
+      gstin: bill.supplierGstin,
+      layout: learned ? { columns: learned.columns } : undefined,
+    });
+  }
+  if (format) return `Saved the bill format of ${record.supplierName} (${format.total} columns): their next bill will be read with it.`;
+  if (learned) return `Hisaab learned the bill layout of ${record.supplierName}: ${describeChanges(learned.changes)}.`;
+  return '';
+}
+
+function supplierFieldset(fields, knownSuppliers) {
+  return el(
+    'fieldset',
+    { class: 'stack' },
+    el('legend', {}, t('legendSupplierBill')),
+    field({ label: t('supplierName'), control: fields.supplierName }),
+    fields.phone.wrap,
+    fields.upiNote,
+    el('datalist', { id: fields.datalistId }, knownSuppliers.map((name) => el('option', { value: name }))),
+    el('div', { class: 'grid-2' }, field({ label: t('billNumber'), control: fields.billNumber }), field({ label: t('billDate'), control: fields.billDate })),
+  );
+}
+
+function totalsFieldset(fields) {
+  return el(
+    'fieldset',
+    { class: 'stack' },
+    el('legend', {}, t('legendTotals')),
+    el(
+      'div',
+      { class: 'grid-2' },
+      field({ label: t('subtotalLabel'), control: fields.subtotal }),
+      field({ label: t('discountLabel'), control: fields.discount }),
+      field({ label: t('gstLabel'), control: fields.tax, hint: 'CGST + SGST, or IGST' }),
+      field({ label: t('roundOffLabel'), control: fields.roundOff, hint: 'Can be negative' }),
+    ),
+    el(
+      'label',
+      { class: 'check-row' },
+      fields.taxIncluded,
+      el('span', {}, 'GST is already included in the item amounts', el('small', { class: 'muted block' }, 'Tick for MRP-based bills, where the total is just the items plus round-off.')),
+    ),
+    field({ label: t('billTotalLabel'), control: fields.total, hint: 'The final amount payable on this bill' }),
+    field({ label: t('notesLabel'), control: fields.notes }),
+  );
+}
+
+function supplierAccountFieldset(fields) {
+  return el(
+    'fieldset',
+    { class: 'stack' },
+    el('legend', {}, t('legendSupplierAccount')),
+    el('p', { class: 'muted small' }, 'Many bills print what the supplier says you owe. Hisaab checks it against your khata (khata milan).'),
+    el(
+      'div',
+      { class: 'grid-2' },
+      field({ label: 'Previous balance (₹)', control: fields.previousBalance, hint: 'Printed as PREV.BAL or Old balance' }),
+      field({ label: 'Total outstanding (₹)', control: fields.outstanding, hint: 'Printed as TOTAL O/S or Closing balance' }),
+    ),
+  );
+}
+
 /**
  * The review/edit form for a bill. AI results land here first so the
  * shopkeeper always confirms what the AI read before anything is saved.
@@ -68,63 +229,30 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
   const bill = normalizeBill(initial);
   const otherBills = () => (editingId ? getData().bills.filter((item) => item.id !== editingId) : getData().bills);
   const knownSuppliers = buildLedgers(getData().bills, getData().payments, getData().suppliers).map((ledger) => ledger.name);
-
-  const datalistId = uid('suppliers');
-  const supplierName = el('input', { type: 'text', value: bill.supplierName, required: true, list: datalistId, autocomplete: 'off' });
-  const billNumber = el('input', { type: 'text', value: bill.billNumber, autocomplete: 'off' });
-  // The number printed on the bill, or the one already saved for this supplier.
-  const phone = phoneField({ value: supplierPhone(bill.supplierName) || initial.supplierPhone || '', label: 'Supplier’s WhatsApp (optional)' });
-  // A UPI QR printed on the bill: saved with the supplier so they can be paid by UPI later.
-  const scannedUpi = normalizeUpiId(initial.supplierUpi);
-  const upiNote = scannedUpi ? el('p', { class: 'field-hint' }, `UPI QR on the bill: ${scannedUpi} (saved for paying them)`) : null;
-  let phoneTouched = false;
-  phone.input.addEventListener('input', (event) => {
-    if (event.isTrusted) phoneTouched = true;
-  });
-  supplierName.addEventListener('change', () => {
-    const saved = supplierPhone(supplierName.value);
-    if (saved && !phoneTouched) phone.input.value = formatMobile(saved);
-  });
-  const billDate = el('input', { type: 'date', value: bill.billDate || todayISO(), required: true, max: '2100-12-31' });
-  const subtotal = numberInput(bill.subtotal);
-  const discount = numberInput(bill.discount || '');
-  const tax = numberInput(bill.tax || '');
-  const taxIncluded = el('input', { type: 'checkbox', checked: Boolean(bill.taxIncluded) });
   const mrpPricing = bill.items.some((item) => item.mrp !== undefined || item.discountPct !== undefined);
-  const roundOff = numberInput(bill.roundOff || '', { min: null });
-  // The supplier's own account printed on the bill ("PREV.BAL", "TOTAL O/S"), for khata milan.
-  const previousBalance = numberInput(bill.previousBalance ?? '');
-  const outstanding = numberInput(bill.outstanding ?? '');
-  const total = numberInput(bill.total, { required: true });
-  const notes = el('textarea', { rows: '2', maxlength: '500' }, bill.notes);
 
-  const itemsContainer = el('div');
+  const fields = createBillFields(bill, initial);
   const itemsSum = el('p', { class: 'muted small', 'aria-live': 'polite' });
   const checksContainer = el('div', { 'aria-live': 'polite' });
   const errorBox = el('div', { class: 'error-list', role: 'alert', tabindex: '-1' });
 
-  const readItems = () =>
-    [...itemsContainer.querySelectorAll('.item-row')].map((row) =>
-      Object.fromEntries([...row.querySelectorAll('[data-key]')].map((input) => [input.dataset.key, input.value])),
-    );
-
   const readForm = () =>
     normalizeBill({
-      supplierName: supplierName.value,
+      supplierName: fields.supplierName.value,
       supplierGstin: bill.supplierGstin,
-      billNumber: billNumber.value,
-      billDate: billDate.value,
-      items: readItems(),
-      subtotal: subtotal.value,
-      discount: discount.value,
-      tax: tax.value,
-      taxIncluded: taxIncluded.checked,
-      roundOff: roundOff.value,
-      total: total.value,
-      previousBalance: previousBalance.value,
-      outstanding: outstanding.value,
+      billNumber: fields.billNumber.value,
+      billDate: fields.billDate.value,
+      items: items.read(),
+      subtotal: fields.subtotal.value,
+      discount: fields.discount.value,
+      tax: fields.tax.value,
+      taxIncluded: fields.taxIncluded.checked,
+      roundOff: fields.roundOff.value,
+      total: fields.total.value,
+      previousBalance: fields.previousBalance.value,
+      outstanding: fields.outstanding.value,
       confidence: bill.confidence,
-      notes: notes.value,
+      notes: fields.notes.value,
     });
 
   const refresh = () => {
@@ -135,142 +263,34 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
       : '';
     checksContainer.replaceChildren(issueList(runChecks(current, otherBills(), getData().payments)));
   };
-  const refreshSoon = debounce(refresh, 300);
+  const items = createItemEditor(bill.items, mrpPricing, refresh);
 
-  const renderItems = (list) => {
-    itemsContainer.replaceChildren(
-      ...list.map((item, index) =>
-        itemRow(item, index, () => {
-          const remaining = readItems().filter((_, i) => i !== index);
-          renderItems(remaining.length ? remaining : [{}]);
-          refresh();
-          itemsContainer.querySelector('input')?.focus();
-        }, { mrpPricing }),
-      ),
-    );
+  const submit = (event) => {
+    event.preventDefault();
+    const current = readForm();
+    const errors = validateBill(current);
+    if (errors.length) return showErrors(errorBox, el('p', {}, 'Please fix:'), errorList(errors));
+    const issues = runChecks(current, otherBills(), getData().payments);
+    // eslint-disable-next-line no-alert -- native confirm is keyboard and screen-reader friendly.
+    if (issues.some((issue) => issue.type === 'duplicate') && !window.confirm('This bill looks like a duplicate. Save it anyway?')) return;
+    const number = fields.phone.read();
+    if (fields.phone.input.value.trim() && !number) {
+      return showErrors(errorBox, el('p', {}, 'The WhatsApp number should be a 10-digit Indian mobile number, or left empty.'));
+    }
+    const result = editingId ? updateBill(editingId, current) : addBill(current);
+    if (!result.ok) return showErrors(errorBox, errorList(result.errors));
+    const learned = rememberSupplier({ initial, bill, record: result.record, number, scannedUpi: fields.scannedUpi });
+    onSaved(result.record, result.persisted, { learned });
   };
-  renderItems(bill.items.length ? bill.items : [{}]);
-
-  const addItemButton = el('button', {
-    type: 'button',
-    class: 'button secondary small',
-    onClick: () => {
-      renderItems([...readItems(), {}]);
-      itemsContainer.querySelector('.item-row:last-child input')?.focus();
-    },
-  }, t('addItem'));
-
-  const aiNote =
-    initial.fromAi
-      ? el(
-          'div',
-          { class: `issue issue-${bill.confidence === 'high' ? 'info' : 'warning'}` },
-          el('strong', {}, `Scanned · ${bill.confidence} confidence`),
-          bill.notes || (bill.confidence === 'high' ? 'All the totals add up. Glance over the numbers, then save.' : 'Please check every number against the paper bill before saving.'),
-        )
-      : null;
 
   const form = el(
     'form',
-    {
-      class: 'stack',
-      novalidate: true,
-      'aria-label': 'Bill details',
-      onInput: refreshSoon,
-      onSubmit: (event) => {
-        event.preventDefault();
-        const current = readForm();
-        const errors = validateBill(current);
-        if (errors.length) {
-          errorBox.replaceChildren(el('p', {}, 'Please fix:'), el('ul', {}, errors.map((error) => el('li', {}, error))));
-          errorBox.focus();
-          return;
-        }
-        const issues = runChecks(current, otherBills(), getData().payments);
-        if (issues.some((issue) => issue.type === 'duplicate')) {
-          // eslint-disable-next-line no-alert -- native confirm is keyboard and screen-reader friendly.
-          if (!window.confirm('This bill looks like a duplicate. Save it anyway?')) return;
-        }
-        const number = phone.read();
-        if (phone.input.value.trim() && !number) {
-          errorBox.replaceChildren(el('p', {}, 'The WhatsApp number should be a 10-digit Indian mobile number, or left empty.'));
-          errorBox.focus();
-          return;
-        }
-        const result = editingId ? updateBill(editingId, current) : addBill(current);
-        if (!result.ok) {
-          errorBox.replaceChildren(el('ul', {}, result.errors.map((error) => el('li', {}, error))));
-          errorBox.focus();
-          return;
-        }
-        // A new supplier's bill format is saved from their first bill; for a known supplier,
-        // the shopkeeper's corrections teach which printed column holds what.
-        const knownFormat = Object.keys(findSupplier(result.record.supplierName)?.layout?.columns ?? {}).length > 0;
-        const format = initial.layout && !knownFormat ? learnFormat(initial.layout, result.record.items) : null;
-        const learned = format ?? (initial.layout && knownFormat ? learnLayout(initial.layout, result.record.items) : null);
-        if (number || scannedUpi || bill.supplierGstin || learned) {
-          saveSupplier({
-            name: result.record.supplierName,
-            phone: number,
-            upi: scannedUpi,
-            gstin: bill.supplierGstin,
-            layout: learned ? { columns: learned.columns } : undefined,
-          });
-        }
-        onSaved(result.record, result.persisted, {
-          learned: format
-            ? `Saved the bill format of ${result.record.supplierName} (${format.total} columns): their next bill will be read with it.`
-            : learned
-              ? `Hisaab learned the bill layout of ${result.record.supplierName}: ${describeChanges(learned.changes)}.`
-              : '',
-        });
-      },
-    },
-    aiNote,
-    el(
-      'fieldset',
-      { class: 'stack' },
-      el('legend', {}, t('legendSupplierBill')),
-      field({ label: t('supplierName'), control: supplierName }),
-      phone.wrap,
-      upiNote,
-      el('datalist', { id: datalistId }, knownSuppliers.map((name) => el('option', { value: name }))),
-      el('div', { class: 'grid-2' }, field({ label: t('billNumber'), control: billNumber }), field({ label: t('billDate'), control: billDate })),
-    ),
-    el('fieldset', {}, el('legend', {}, t('legendItems')), itemsContainer, el('div', { class: 'row' }, addItemButton), itemsSum),
-    el(
-      'fieldset',
-      { class: 'stack' },
-      el('legend', {}, t('legendTotals')),
-      el(
-        'div',
-        { class: 'grid-2' },
-        field({ label: t('subtotalLabel'), control: subtotal }),
-        field({ label: t('discountLabel'), control: discount }),
-        field({ label: t('gstLabel'), control: tax, hint: 'CGST + SGST, or IGST' }),
-        field({ label: t('roundOffLabel'), control: roundOff, hint: 'Can be negative' }),
-      ),
-      el(
-        'label',
-        { class: 'check-row' },
-        taxIncluded,
-        el('span', {}, 'GST is already included in the item amounts', el('small', { class: 'muted block' }, 'Tick for MRP-based bills, where the total is just the items plus round-off.')),
-      ),
-      field({ label: t('billTotalLabel'), control: total, hint: 'The final amount payable on this bill' }),
-      field({ label: t('notesLabel'), control: notes }),
-    ),
-    el(
-      'fieldset',
-      { class: 'stack' },
-      el('legend', {}, t('legendSupplierAccount')),
-      el('p', { class: 'muted small' }, 'Many bills print what the supplier says you owe. Hisaab checks it against your khata (khata milan).'),
-      el(
-        'div',
-        { class: 'grid-2' },
-        field({ label: 'Previous balance (₹)', control: previousBalance, hint: 'Printed as PREV.BAL or Old balance' }),
-        field({ label: 'Total outstanding (₹)', control: outstanding, hint: 'Printed as TOTAL O/S or Closing balance' }),
-      ),
-    ),
+    { class: 'stack', novalidate: true, 'aria-label': 'Bill details', onInput: debounce(refresh, 300), onSubmit: submit },
+    aiNoteFor(initial, bill),
+    supplierFieldset(fields, knownSuppliers),
+    el('fieldset', {}, el('legend', {}, t('legendItems')), items.container, el('div', { class: 'row' }, items.addButton), itemsSum),
+    totalsFieldset(fields),
+    supplierAccountFieldset(fields),
     el('section', { class: 'card', 'aria-labelledby': 'check-heading' }, el('h2', { id: 'check-heading' }, t('billCheckHeading')), checksContainer),
     errorBox,
     el(
