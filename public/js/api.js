@@ -61,7 +61,8 @@ export async function fetchStatus(timeoutMs = 2500) {
       ? await response.json()
       : { aiEnabled: false, voiceEnabled: false, ttsEnabled: false, offline: true };
   } catch {
-    return { aiEnabled: false, voiceEnabled: false, ttsEnabled: false, offline: true };
+    // No answer at all (timeout, no network) is different from a server that answered "no".
+    return { aiEnabled: false, voiceEnabled: false, ttsEnabled: false, offline: true, unreachable: true };
   } finally {
     clearTimeout(timer);
   }

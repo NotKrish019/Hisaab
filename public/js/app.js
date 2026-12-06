@@ -217,12 +217,34 @@ function authConfigFrom(status) {
   }
 }
 
+function cachedAuthConfig() {
+  try {
+    return JSON.parse(localStorage.getItem(AUTH_CONFIG_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+/** The server's capabilities. A first-time visitor must not slip past sign-in just because the
+ * server was still waking up, so wait for it (while online) instead of assuming "offline". */
+async function loadStatus() {
+  let status = await fetchStatus();
+  for (let attempt = 0; attempt < 4 && status.unreachable && navigator.onLine && !cachedAuthConfig(); attempt += 1) {
+    status = await fetchStatus(15_000);
+  }
+  return status;
+}
+
 async function start() {
   loadStore();
   syncShellLabels();
   showMessage('Opening your khata…');
   // Ask the server what it can do (bill scanning, voice, sign-in) before the first paint.
-  const status = await fetchStatus();
+  const status = await loadStatus();
+  if (status.unreachable && navigator.onLine && !cachedAuthConfig()) {
+    showMessage('Could not reach Hisaab just now. Check your connection and refresh to sign in.');
+    return;
+  }
   ctx.aiEnabled = Boolean(status.aiEnabled);
   ctx.voiceEnabled = Boolean(status.voiceEnabled);
   ctx.ttsEnabled = Boolean(status.ttsEnabled);
