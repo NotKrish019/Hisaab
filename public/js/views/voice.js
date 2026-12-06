@@ -99,31 +99,29 @@ function buildReply(understood, ledgers) {
   return { kind: 'answer', language, text: answer(understood, ledgers) };
 }
 
-export function renderVoicePanel(ctx, { currentSupplierKey = null } = {}) {
-  const data = getData();
-  const ledgers = buildLedgers(data.bills, data.payments, data.suppliers);
-  const suppliers = ledgers.map(({ key, name }) => ({ key, name }));
-  const canSpeak = ctx.voiceEnabled && voiceSupported();
+const ANNOUNCEMENTS = { payment: 'Payment confirmation card ready.', supplier: 'New supplier confirmation card ready.' };
 
+/** What a screen reader says when a reply arrives: the text, or what the card is. */
+const announcementFor = (message) => message.text ?? ANNOUNCEMENTS[message.kind] ?? '';
+
+/** A note added when the accurate transcript differs from what was first understood. */
+const closerListenNote = (understood, text) => ({
+  role: 'assistant',
+  kind: 'answer',
+  language: understood.language,
+  text:
+    understood.language === 'hi'
+      ? `Dhyan se suna to laga aapne kaha: "${text}". Ek baar check kar lijiye.`
+      : `On a closer listen I heard: "${text}". Please double-check.`,
+});
+
+/**
+ * The conversation: understands what was typed or said, replies, and keeps the chat drawn.
+ * `input` is cleared once a message is sent.
+ */
+function createConversation(ctx, { ledgers, suppliers, currentSupplierKey, input }) {
   const chat = el('ol', { class: 'chat', 'aria-label': 'Conversation' });
   const liveReply = el('p', { class: 'visually-hidden', 'aria-live': 'polite' });
-  const input = el('input', {
-    type: 'text',
-    id: 'voice-input',
-    autocomplete: 'off',
-    enterkeyhint: 'send',
-    maxlength: '200',
-    placeholder: canSpeak ? t('voicePlaceholderSpeak') : t('voicePlaceholderType'),
-  });
-  const status = el('p', { class: 'voice-status', 'aria-live': 'polite' });
-  const bars = Array.from({ length: 18 }, () => el('span', { class: 'wave-bar' }));
-  const wave = el('div', { class: 'wave', 'aria-hidden': 'true' }, bars);
-  const mic = el(
-    'button',
-    { type: 'button', class: 'mic-button', 'aria-label': 'Start speaking', 'aria-pressed': 'false', hidden: !canSpeak },
-    el('span', { class: 'mic-icon', 'aria-hidden': 'true' }),
-  );
-
   const cardHooks = {
     remember,
     onSupplierSaved: (key) => {
@@ -135,10 +133,7 @@ export function renderVoicePanel(ctx, { currentSupplierKey = null } = {}) {
     chat.replaceChildren(...conversation.map((message) => renderChatMessage(message, ctx, ledgers, cardHooks)));
     chips.hidden = conversation.length > 0;
     const latest = conversation.at(-1);
-    if (latest?.role === 'assistant') {
-      liveReply.textContent = latest.text
-        ?? (latest.kind === 'payment' ? 'Payment confirmation card ready.' : latest.kind === 'supplier' ? 'New supplier confirmation card ready.' : '');
-    }
+    if (latest?.role === 'assistant') liveReply.textContent = announcementFor(latest);
   };
 
   const openPayScreen = (reply) => {
@@ -186,15 +181,7 @@ export function renderVoicePanel(ctx, { currentSupplierKey = null } = {}) {
       reply.checked = 'confirmed';
     } else if (reply.status === 'saved' || reply.status === 'cancelled' || reply.edited) {
       reply.checked = 'confirmed';
-      remember({
-        role: 'assistant',
-        kind: 'answer',
-        language: understood.language,
-        text:
-          understood.language === 'hi'
-            ? `Dhyan se suna to laga aapne kaha: "${text}". Ek baar check kar lijiye.`
-            : `On a closer listen I heard: "${text}". Please double-check.`,
-      });
+      remember(closerListenNote(understood, text));
     } else {
       Object.assign(reply, { payNav: null }, buildReply(understood, ledgers), { understood, checked: 'corrected', edited: false });
     }
@@ -207,14 +194,27 @@ export function renderVoicePanel(ctx, { currentSupplierKey = null } = {}) {
     { class: 'chips', role: 'group', 'aria-label': 'Examples' },
     EXAMPLES.map((example) => el('button', { type: 'button', class: 'chip', onClick: () => handleText(example) }, example)),
   );
+  return { chat, liveReply, chips, handleText, reconcile, drawChat };
+}
 
-  /* ----- recording ----- */
+/** Moves the sound-wave bars with the microphone level. */
+function animateBars(bars, level) {
+  bars.forEach((bar, i) => {
+    const wobble = 0.35 + 0.65 * Math.abs(Math.sin(performance.now() / 140 + i * 0.9));
+    bar.style.transform = `scaleY(${Math.max(0.12, level * wobble)})`;
+  });
+}
+
+/**
+ * Dictation: records the voice, shows live captions in `input`, then asks for the accurate
+ * transcript and hands it to the conversation.
+ */
+function createDictation({ input, status, mic, composer, bars, hints, handleText, reconcile }) {
   let recorder = null;
   let captionTimer = null;
   let captionInFlight = false;
   let lastCaptionedSize = 0;
   let finishing = false;
-  const hints = suppliers.map((s) => s.name);
 
   const setRecordingUi = (recording) => {
     composer.classList.toggle('is-recording', recording);
@@ -275,13 +275,7 @@ export function renderVoicePanel(ctx, { currentSupplierKey = null } = {}) {
   };
 
   const begin = async () => {
-    recorder = new Recorder({
-      onLevel: (level) => bars.forEach((bar, i) => {
-        const wobble = 0.35 + 0.65 * Math.abs(Math.sin(performance.now() / 140 + i * 0.9));
-        bar.style.transform = `scaleY(${Math.max(0.12, level * wobble)})`;
-      }),
-      onAutoStop: () => finish(),
-    });
+    recorder = new Recorder({ onLevel: (level) => animateBars(bars, level), onAutoStop: () => finish() });
     try {
       await recorder.start();
     } catch {
@@ -296,23 +290,54 @@ export function renderVoicePanel(ctx, { currentSupplierKey = null } = {}) {
     captionTimer = setInterval(liveCaption, LIVE_CAPTION_MS);
   };
 
-  mic.addEventListener('click', () => (recorder ? finish() : begin()));
+  return { isRecording: () => recorder !== null, finish, toggle: () => (recorder ? finish() : begin()) };
+}
 
+export function renderVoicePanel(ctx, { currentSupplierKey = null } = {}) {
+  const data = getData();
+  const ledgers = buildLedgers(data.bills, data.payments, data.suppliers);
+  const suppliers = ledgers.map(({ key, name }) => ({ key, name }));
+  const canSpeak = ctx.voiceEnabled && voiceSupported();
+
+  const input = el('input', {
+    type: 'text',
+    id: 'voice-input',
+    autocomplete: 'off',
+    enterkeyhint: 'send',
+    maxlength: '200',
+    placeholder: canSpeak ? t('voicePlaceholderSpeak') : t('voicePlaceholderType'),
+  });
+  const status = el('p', { class: 'voice-status', 'aria-live': 'polite' });
+  const bars = Array.from({ length: 18 }, () => el('span', { class: 'wave-bar' }));
+  const mic = el(
+    'button',
+    { type: 'button', class: 'mic-button', 'aria-label': 'Start speaking', 'aria-pressed': 'false', hidden: !canSpeak },
+    el('span', { class: 'mic-icon', 'aria-hidden': 'true' }),
+  );
+
+  const { chat, liveReply, chips, handleText, reconcile, drawChat } = createConversation(ctx, {
+    ledgers,
+    suppliers,
+    currentSupplierKey,
+    input,
+  });
   const composer = el(
     'form',
     {
       class: 'composer',
       onSubmit: (event) => {
         event.preventDefault();
-        if (recorder) finish();
+        if (dictation.isRecording()) dictation.finish();
         else handleText(input.value);
       },
     },
     el('label', { for: 'voice-input', class: 'visually-hidden' }, 'Payment or question'),
-    el('div', { class: 'composer-field' }, input, wave),
+    el('div', { class: 'composer-field' }, input, el('div', { class: 'wave', 'aria-hidden': 'true' }, bars)),
     mic,
     el('button', { type: 'submit', class: 'send-button', 'aria-label': t('voiceSend') }, el('span', { 'aria-hidden': 'true' }, '➤')),
   );
+  const dictation = createDictation({ input, status, mic, composer, bars, hints: suppliers.map((s) => s.name), handleText, reconcile });
+  mic.addEventListener('click', dictation.toggle);
 
   drawChat();
   return el(
