@@ -1,2 +1,6 @@
 * text=auto eol=lf
-*.svg text eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.onnx binary
