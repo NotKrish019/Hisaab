@@ -2313,6 +2313,34 @@ body.signed-out .app-header {
 .login-privacy {
   text-align: center;
 }
+.login-points {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+  color: var(--cream);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+.login-points li {
+  padding-left: 22px;
+  position: relative;
+}
+.login-points li::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0.55em;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold, #d9ae55);
+}
+.login-privacy a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
 .login-wait {
   text-align: center;
   padding-top: 30vh;

@@ -56,13 +56,25 @@ export function renderLogin(view) {
         el('p', { class: 'login-tagline' }, 'Your shop’s bahi-khata, safe in your own account.'),
       ),
       el(
+        'ul',
+        { class: 'login-points', 'aria-label': 'What Hisaab does' },
+        el('li', {}, 'Photograph a supplier bill and Hisaab reads it for you.'),
+        el('li', {}, 'Record payments and ask your dues by voice, in Hindi, Hinglish or English.'),
+        el('li', {}, 'Every bill’s maths is checked, so overcharging does not slip through.'),
+      ),
+      el(
         'div',
         { class: 'panel stack login-card' },
         googleButton,
         status,
         el('p', { class: 'muted small' }, 'Use the Google account on this phone, the same one you use for Gmail.'),
       ),
-      el('p', { class: 'muted small login-privacy' }, 'Only you can see your bills and payments. They are kept in your account, so a new phone has them too.'),
+      el(
+        'p',
+        { class: 'muted small login-privacy' },
+        'Only you can see your bills and payments. They are kept in your account, so a new phone has them too. ',
+        el('a', { href: '/privacy.html' }, 'Privacy policy'),
+      ),
     ),
   );
 }

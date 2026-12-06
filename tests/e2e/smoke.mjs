@@ -54,7 +54,7 @@ async function launchBrowser() {
 
 async function assertNoAxeViolations(page, screenName) {
   const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
     .analyze();
   assert.deepEqual(
     results.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.map((n) => n.target) })),
@@ -168,6 +168,19 @@ async function main() {
       await page.goto(`${baseUrl}${route}`, { waitUntil: 'networkidle' });
       await assertNoAxeViolations(page, route);
     }
+
+    // 12b. The sign-in screen itself (the app only shows it when Firebase is configured, so render it directly)
+    await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    await page.evaluate(async () => {
+      const { renderLogin } = await import('/js/views/login.js');
+      document.body.classList.add('signed-out');
+      const view = document.getElementById('view');
+      view.replaceChildren();
+      renderLogin(view);
+    });
+    assert.equal(await page.locator('.login-points li').count(), 3);
+    assert.ok(await page.getByRole('link', { name: 'Privacy policy' }).isVisible());
+    await assertNoAxeViolations(page, 'Sign-in screen');
 
     // 13. Keyboard only: skip link comes first, every tab-bar link can be reached and shows a focus ring
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
