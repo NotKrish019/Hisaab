@@ -1,4 +1,4 @@
-# Production image: runs on Hugging Face Spaces, Cloud Run, Render or any Docker host.
+# Production image: runs on Google Cloud Run or any Docker host.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

@@ -104,7 +104,7 @@ flowchart LR
         UI --> Logic --> Local
     end
 
-    subgraph Server["Our FastAPI server in Docker (Hugging Face Spaces, Cloud Run or any container host); stores nothing"]
+    subgraph Server["Our FastAPI server in Docker (a Vercel function, Cloud Run or any container host); stores nothing"]
         API["API + security layer<br/>token check · rate limits · CSP"]
         OCR["Bill reader<br/>PP-OCRv6 + parser + self-check"]
         STT["Speech-to-text<br/>Whisper base / small"]
@@ -543,14 +543,11 @@ Without the `FIREBASE_*` variables Hisaab runs locally without sign-in and keeps
 3. **Authentication → Settings → Authorized domains**: add your frontend (Vercel) domain.
 4. **Firestore Database → Create database** (production mode, region `asia-south1`), then paste [`firestore.rules`](firestore.rules) into **Rules** and publish.
 
-## Deploy (free: Vercel + Hugging Face Spaces)
-The app is two pieces: the static phone app in `public/` and the API with the OCR and speech models.
-- **Phone app on Vercel (free):** [`vercel.json`](vercel.json) publishes `public/` with security headers.
-- **API on a Hugging Face Space (free, Docker):** the [`Dockerfile`](Dockerfile) builds the FastAPI server with the models baked in. Free Spaces give 16 GB of RAM, which the OCR needs (about 750 MB per scan), unlike 512 MB hosts.
-- Set `DEFAULT_API_BASE` in [`public/js/config.js`](public/js/config.js) to the Space's URL, and `CORS_ORIGINS` on the Space to the Vercel URL.
+## Deploy (free: Vercel)
+One Vercel project serves the phone app from its CDN and the API as a Python function ([`index.py`](index.py), configured in [`vercel.json`](vercel.json)). The Hobby plan allows 2 GB of memory and 300 seconds per request, enough for the OCR (about 750 MB and 20 seconds per scan). The app and API share one address, so there is no CORS setup.
 
-Step by step: [`docs/DEPLOY.md`](docs/DEPLOY.md). The same image also runs on Google Cloud Run:
+Step by step, with the environment variables: [`docs/DEPLOY.md`](docs/DEPLOY.md). The same code also runs as a Docker image on Google Cloud Run, which additionally supports the Kokoro voice:
 ```bash
 gcloud run deploy hisaab --source . --region asia-south1 --memory 4Gi --cpu 2 --cpu-boost --concurrency 4   --max-instances 2 --timeout 300 --allow-unauthenticated --set-env-vars ALLOW_ANONYMOUS=true
 ```
-Pass the `FIREBASE_*` variables (without `ALLOW_ANONYMOUS=true`) for Google sign-in and multi-device sync. Whisper `base` is baked into the image; `large-v3-turbo` needs a host with 4 GB or more and the build argument `WHISPER_MODELS="base turbo"`.
+Pass the `FIREBASE_*` variables (without `ALLOW_ANONYMOUS=true`) for Google sign-in and multi-device sync. Whisper `base` is the default; `large-v3-turbo` needs a host with 4 GB or more and the build argument `WHISPER_MODELS="base turbo"`.

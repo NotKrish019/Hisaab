@@ -1,8 +1,7 @@
 /**
  * Backend origin for /api/* calls.
- * Keep '' when frontend and backend share an origin (localhost or Cloud Run),
- * or set to your API's URL (no trailing slash), e.g. a Hugging Face Space:
- *   export const DEFAULT_API_BASE = 'https://your-name-hisaab-api.hf.space';
+ * Keep '' when frontend and backend share an origin (localhost, Vercel or Cloud Run),
+ * or set to a separate API's URL (no trailing slash) if you host it elsewhere.
  * Can also be overridden per-HTML via <meta name="hisaab-api-base" content="https://...">
  */
 export const DEFAULT_API_BASE = '';

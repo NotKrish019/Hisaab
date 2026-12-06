@@ -119,38 +119,26 @@ def test_production_without_sign_in_or_opt_in_refuses_ai_calls():
     assert response.status_code == 401
 
 
-def test_vercel_config_keeps_the_core_browser_protections():
-    """vercel.json serves the phone app, so it must send the same protections the API itself sends."""
+def test_vercel_config_sends_the_same_browser_protections_as_the_server():
+    """vercel.json protects the static app, so its headers must match what the API itself sends."""
     import json
     from pathlib import Path
 
+    from app.security import CONTENT_SECURITY_POLICY
+
     vercel = json.loads((Path(__file__).resolve().parents[2] / "vercel.json").read_text(encoding="utf-8"))
-    assert vercel["outputDirectory"] == "public"
     headers = {h["key"]: h["value"] for h in vercel["headers"][0]["headers"]}
-    csp = headers["Content-Security-Policy"]
-    assert "frame-ancestors 'none'" in csp and "object-src 'none'" in csp
-    assert "unsafe-inline" not in csp and "unsafe-eval" not in csp
+    assert headers["Content-Security-Policy"] == CONTENT_SECURITY_POLICY
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["X-Frame-Options"] == "DENY"
+    assert vercel["functions"]["index.py"]["maxDuration"] <= 300
 
 
-def test_hugging_face_space_requirements_match_the_server_requirements():
-    """The Space installs its own copy of requirements.txt; it must not drift from the real one."""
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[2]
-    space = (root / "deploy" / "huggingface" / "requirements.txt").read_text(encoding="utf-8")
-    assert space == (root / "requirements.txt").read_text(encoding="utf-8")
-
-
-def test_space_launcher_refuses_unsafe_repository_names(monkeypatch):
-    import importlib.util
-    from pathlib import Path
-
-    path = Path(__file__).resolve().parents[2] / "deploy" / "huggingface" / "space_app.py"
-    spec = importlib.util.spec_from_file_location("space_app", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    monkeypatch.setattr(module, "REPO", "someone/else; rm -rf /")
-    with pytest.raises(SystemExit):
-        module.fetch_source()
+def test_static_files_are_left_to_the_cdn_on_vercel():
+    assert Settings.from_env({"VERCEL": "1"}).serve_static is False
+    assert Settings.from_env({"VERCEL": "1", "SERVE_STATIC": "true"}).serve_static is True
+    assert Settings.from_env({}).serve_static is True
+    api_only = TestClient(create_app(None, Settings(serve_static=False)))
+    assert api_only.get("/healthz").json() == {"status": "ok"}
+    assert api_only.get("/").status_code == 404
+    assert api_only.get("/api/status").status_code == 200

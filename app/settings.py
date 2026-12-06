@@ -75,6 +75,8 @@ class Settings:
     firebase_app_id: str = ""
     firebase_messaging_sender_id: str = ""
     cors_origins: tuple[str, ...] = ()
+    # Serve public/ from this server. Off on Vercel, whose CDN serves public/ itself.
+    serve_static: bool = True
 
     @property
     def firebase_web_config(self) -> dict | None:
@@ -113,4 +115,5 @@ class Settings:
             firebase_app_id=_token(env, "FIREBASE_APP_ID"),
             firebase_messaging_sender_id=_token(env, "FIREBASE_MESSAGING_SENDER_ID"),
             cors_origins=_origins(env, "CORS_ORIGINS"),
+            serve_static=env.get("SERVE_STATIC", "false" if env.get("VERCEL") else "true").lower() != "false",
         )

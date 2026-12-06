@@ -1,91 +1,47 @@
-# Deploying Hisaab for free
+# Deploying Hisaab on Vercel (free Hobby plan)
 
-Two pieces, both on free plans, no card needed:
+One Vercel project serves everything from a single address:
 
-| Piece | Host | Why |
-|---|---|---|
-| The phone app (`public/`) | **Vercel** | Static files, free CDN, security headers from `vercel.json`. |
-| The API (OCR, speech, voice replies) | **Hugging Face Space** (Docker) | Free 2 vCPU and 16 GB RAM. Bill scanning needs about 750 MB per scan, so 512 MB hosts (Render free) run out of memory, and serverless functions are too small. |
+- the phone app in `public/` comes from Vercel's CDN;
+- the API (`/api/*`, `/healthz`) is a Python function. [`index.py`](../index.py) exposes the FastAPI app, and
+  [`vercel.json`](../vercel.json) gives it up to 300 seconds. The Hobby plan allows 2 GB of memory per function.
 
-Do the API first, because the app needs its URL.
+Because the app and the API share an origin, there is no CORS setup and `DEFAULT_API_BASE` stays empty.
 
-## 1. The API on a Hugging Face Space
+## Steps
 
-1. Create a free account at [huggingface.co](https://huggingface.co) and make an access token with **Write** access (Settings, Access Tokens).
-2. **New Space**: name `hisaab-api`, SDK **Docker** (blank template), hardware **CPU basic (free)**, visibility Public.
-3. On your computer, fill the Space with this project. The Space has its own `README.md` (with the Space settings); keep it.
-   ```bash
-   git clone https://huggingface.co/spaces/YOUR-NAME/hisaab-api hf-space
-   cd hf-space
-   git remote add github https://github.com/NotKrish019/Hisaab.git
-   git fetch github main
-   git checkout github/main -- .
-   git checkout HEAD -- README.md
-   git add -A && git commit -m "Add Hisaab API" && git push
-   ```
-   When asked for a password, paste your access token. Make sure the Space's `README.md` starts with:
-   ```
-   ---
-   title: Hisaab API
-   sdk: docker
-   app_port: 7860
-   ---
-   ```
-4. In the Space, **Settings, Variables and secrets**, add these as variables:
-   | Name | Value |
-   |---|---|
-   | `ALLOW_ANONYMOUS` | `true` (open demo; leave out and set the `FIREBASE_*` values for sign-in) |
-   | `OCR_THREADS` | `2` |
-   | `VOICE_THREADS` | `2` |
-   | `CORS_ORIGINS` | your Vercel URL, added in step 3 |
-5. Wait for the build (several minutes; it downloads the models). When it shows **Running**, your API address is `https://YOUR-NAME-hisaab-api.hf.space`. Check it:
-   ```
-   https://YOUR-NAME-hisaab-api.hf.space/healthz      {"status":"ok"}
-   https://YOUR-NAME-hisaab-api.hf.space/api/status   aiEnabled, voiceEnabled, ttsEnabled should be true
-   ```
+1. At [vercel.com/new](https://vercel.com/new), import the GitHub repository. Vercel detects FastAPI from `index.py`.
+2. Before the first deploy, add these environment variables (Project, Settings, Environment Variables):
 
-## 2. Point the app at the API
+   | Name | Value | Why |
+   |---|---|---|
+   | `APP_ENV` | `production` | production headers (HSTS) |
+   | `ALLOW_ANONYMOUS` | `true` | open demo; leave out and set the `FIREBASE_*` values to require Google sign-in |
+   | `TTS_ENABLED` | `false` | skip the 300 MB Kokoro voice model; the phone's own speech is used |
+   | `VOICE_ACCURATE_MODEL` | `base` | Whisper base for both live and final transcripts |
+   | `OCR_THREADS` | `1` | a function has 1 vCPU |
+   | `VOICE_THREADS` | `1` | same |
+   | `MAX_CONCURRENT_SCANS` | `1` | one scan needs about 750 MB, so keep two out of one 2 GB instance |
+   | `HF_HOME` | `/tmp/hf` | the only writable folder; Whisper's weights are fetched here on a cold start |
 
-1. In `public/js/config.js` set `DEFAULT_API_BASE` to the Space URL (no trailing slash).
-2. In `vercel.json`, change `https://*.hf.space` in `connect-src` to your exact Space URL.
-3. Commit and push to GitHub.
+3. Deploy. Open `/healthz` (should show `{"status":"ok"}`) and `/api/status` (`aiEnabled` and `voiceEnabled` should be `true`).
 
-## 3. The phone app on Vercel
+If the build says the function is larger than 250 MB, set `VERCEL_SUPPORT_LARGE_FUNCTIONS` to `1` and redeploy. Python functions may be up to 500 MB, and large functions up to 5 GB.
 
-1. At [vercel.com/new](https://vercel.com/new), import the GitHub repo.
-2. Leave the framework as **Other**. `vercel.json` sets the output folder to `public` and no build command.
-3. Deploy, then copy the production URL, for example `https://hisaab.vercel.app`.
+## Optional Google sign-in
 
-## 4. Link them
+Set the five `FIREBASE_*` variables (see `.env.example`) and remove `ALLOW_ANONYMOUS`. In the Firebase console, add the Vercel domain under Authentication, Settings, Authorized domains.
 
-On the Space, set `CORS_ORIGINS` to the exact Vercel URL (no trailing slash; separate several with commas). The Space restarts by itself.
+## What to expect on the free plan
 
-If you use Google sign-in: set the five `FIREBASE_*` variables on the Space, and add the Vercel domain under Firebase Console, Authentication, Settings, Authorized domains.
+- The first request after the function has been idle loads the OCR and speech models, which takes roughly 10 to 30 seconds. Open the app once before showing it.
+- A scan takes about 20 seconds.
+- A photo upload must be under 4.5 MB. The app shrinks photos to 2,000 px before sending, which is far below that.
 
-## 5. Check it
+## Check it
 
-Open the Vercel URL with the browser console open (F12):
-1. No red CORS or CSP errors.
-2. Scan a bill photo.
-3. Say or type a payment command, and confirm the card.
-4. Switch to Hindi.
-5. Reload with the network off; the app should still open.
-
-## Free-plan behaviour to expect
-
-- A free Space goes to sleep after about two days with no visits. The first scan after that waits for it to wake (a minute or two). Open the app yourself shortly before showing it to anyone.
-- A scan takes several seconds on 2 CPUs.
-- Whisper `base` is used for voice. `large-v3-turbo` needs more memory than the free Space comfortably gives.
-
-## Troubleshooting
-
-| Symptom | Likely cause |
-|---|---|
-| CORS error in the console | `CORS_ORIGINS` does not match the Vercel URL exactly (check `https` and trailing slash) |
-| `/api/*` returns 404 on Vercel | `DEFAULT_API_BASE` is still empty |
-| Scan or voice returns 502 or 503 | Models did not load; read the Space's **Logs** tab |
-| App shows an old version | Hard reload once; the service worker cache version is bumped on each release |
+Open the site with the browser console open (F12): scan a bill photo, say or type a payment command and confirm the card, switch to Hindi, and reload with the network off.
 
 ## Other hosts
 
-The same Docker image runs on Google Cloud Run (see the README). The phone app is plain static files, so any static host would also work.
+The [`Dockerfile`](../Dockerfile) runs the same server on Google Cloud Run or any Docker host (see the README). That path also supports the Kokoro voice (`TTS_ENABLED=true`).

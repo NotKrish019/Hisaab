@@ -319,7 +319,8 @@ def create_app(
     async def api_not_found(path: str) -> JSONResponse:
         return _error(404, "Not found.")
 
-    app.mount("/", StaticFiles(directory=PUBLIC_DIR, html=True), name="static")
+    if settings.serve_static:
+        app.mount("/", StaticFiles(directory=PUBLIC_DIR, html=True), name="static")
     if settings.cors_origins:
         # Added last so CORS sits outermost and also wraps error/preflight responses.
         app.add_middleware(

@@ -1,0 +1,12 @@
+# Keep the function bundle small: none of this is needed at runtime.
+node_modules
+.venv
+.devcert
+.git
+.github
+tests
+ml
+docs
+sample-bills
+Dockerfile
+*.md
