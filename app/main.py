@@ -52,8 +52,14 @@ class VoiceLike(Protocol):
     def transcribe(self, request: VoiceRequest) -> dict: ...
 
 
+RETRY_AFTER_SECONDS = "30"
+
+
 def _error(status: int, message: str) -> JSONResponse:
-    return JSONResponse({"error": message}, status_code=status)
+    response = JSONResponse({"error": message}, status_code=status)
+    if status == 429:
+        response.headers["Retry-After"] = RETRY_AFTER_SECONDS
+    return response
 
 
 async def _read_body(request: Request, limit: int, too_large_message: str = "The upload is too large.") -> bytes:
@@ -110,6 +116,8 @@ def create_app(
     limiter = RateLimiter(limit=settings.scans_per_minute)
     voice_limiter = RateLimiter(limit=settings.voice_requests_per_minute)
     tts_limiter = RateLimiter(limit=settings.tts_requests_per_minute)
+    # One shared budget for every caller: bounds total model work even if many addresses are used.
+    global_limiter = RateLimiter(limit=settings.global_ai_requests_per_minute or 1)
     scan_slots = asyncio.Semaphore(settings.max_concurrent_scans)
     voice_slots = asyncio.Semaphore(2)
     tts_slots = asyncio.Semaphore(2)
@@ -139,6 +147,28 @@ def create_app(
             return None
         return f"user:{user.uid}"
 
+    async def admit(
+        request: Request,
+        service: object | None,
+        limiter: RateLimiter,
+        *,
+        unavailable: str,
+        sign_in: str,
+        too_many: str,
+    ) -> JSONResponse | None:
+        """Shared gate for the AI endpoints: service loaded, caller signed in, within the rate limits.
+        Returns the error response to send, or None when the request may go ahead."""
+        if service is None:
+            return _error(503, unavailable)
+        who = await signed_in(request)
+        if who is None:
+            return _error(401, sign_in)
+        if not limiter.allow(who):
+            return _error(429, too_many)
+        if settings.global_ai_requests_per_minute and not global_limiter.allow("all"):
+            return _error(429, "The service is busy right now. Please try again in a moment.")
+        return None
+
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         try:
@@ -161,10 +191,6 @@ def create_app(
     async def login_page() -> FileResponse:
         return FileResponse(PUBLIC_DIR / "index.html")
 
-    @app.get("/.well-known/assetlinks.json")
-    async def asset_links() -> JSONResponse:
-        return JSONResponse(settings.asset_links)
-
     @app.get("/healthz")
     async def health() -> dict:
         return {"status": "ok"}
@@ -182,13 +208,16 @@ def create_app(
 
     @app.post("/api/bills/extract")
     async def extract(request: Request) -> JSONResponse:
-        if app.state.reader is None:
-            return _error(503, "Bill scanning is not available right now. Please enter the bill manually.")
-        who = await signed_in(request)
-        if who is None:
-            return _error(401, "Please sign in again to scan bills.")
-        if not limiter.allow(who):
-            return _error(429, "Too many bills scanned in a minute. Please wait and try again.")
+        refused = await admit(
+            request,
+            app.state.reader,
+            limiter,
+            unavailable="Bill scanning is not available right now. Please enter the bill manually.",
+            sign_in="Please sign in again to scan bills.",
+            too_many="Too many bills scanned in a minute. Please wait and try again.",
+        )
+        if refused:
+            return refused
         try:
             content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
             if content_type == "application/json" or not content_type:
@@ -219,13 +248,16 @@ def create_app(
 
     @app.post("/api/voice/transcribe")
     async def transcribe(request: Request) -> JSONResponse:
-        if app.state.voice is None:
-            return _error(503, "Voice entry is not available right now. Please type instead.")
-        who = await signed_in(request)
-        if who is None:
-            return _error(401, "Please sign in again to use voice.")
-        if not voice_limiter.allow(who):
-            return _error(429, "Too many voice requests. Please wait a moment.")
+        refused = await admit(
+            request,
+            app.state.voice,
+            voice_limiter,
+            unavailable="Voice entry is not available right now. Please type instead.",
+            sign_in="Please sign in again to use voice.",
+            too_many="Too many voice requests. Please wait a moment.",
+        )
+        if refused:
+            return refused
         try:
             raw_content_type = request.headers.get("content-type", "")
             media_type = raw_content_type.split(";")[0].strip().lower()
@@ -261,13 +293,16 @@ def create_app(
 
     @app.post("/api/voice/speak")
     async def speak(request: Request) -> Response:
-        if app.state.tts is None:
-            return _error(503, "Voice playback is not available right now.")
-        who = await signed_in(request)
-        if who is None:
-            return _error(401, "Please sign in again to hear replies.")
-        if not tts_limiter.allow(who):
-            return _error(429, "Too many voice playback requests. Please wait a moment.")
+        refused = await admit(
+            request,
+            app.state.tts,
+            tts_limiter,
+            unavailable="Voice playback is not available right now.",
+            sign_in="Please sign in again to hear replies.",
+            too_many="Too many voice playback requests. Please wait a moment.",
+        )
+        if refused:
+            return refused
         try:
             payload = await _read_json(request, 4096, "The text is too long.")
             tts_request = validate_tts_payload(payload)

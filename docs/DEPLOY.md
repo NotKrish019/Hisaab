@@ -15,8 +15,8 @@ Hisaab supports **two deployment architectures** cleanly out of the box:
 1. Go to [dashboard.render.com](https://dashboard.render.com/) → **New + → Blueprint** (or **New + → Web Service**).
 2. Connect your GitHub repository (`NotKrish019/Hisaab`, branch `main`). Render automatically detects [`render.yaml`](../render.yaml) and [`Dockerfile`](../Dockerfile).
 3. **Important RAM note for Render:**
-   - **Standard (`2 GB` RAM) / Pro (`4 GB` RAM)**: Recommended — holds `RapidOCR` + `Kokoro-82M` + `Whisper base` cleanly (`4 GB` fits `Whisper large-v3-turbo` as well).
-   - **Free (`512 MB` RAM)**: Will run out of memory if `Whisper large-v3-turbo` loads. If testing on `512 MB`, temporarily set `VOICE_FAST_MODEL=""` and `VOICE_ACCURATE_MODEL=""` (keeping manual/OCR + Web Speech).
+   - **Standard (`2 GB` RAM) / Pro (`4 GB` RAM)**: Recommended — holds `RapidOCR` + `Kokoro-82M` + `Whisper base` cleanly (`Whisper large-v3-turbo` needs a 4 GB plan and the Docker build argument `WHISPER_MODELS="base turbo"`).
+   - **Free (`512 MB` RAM)**: Too small for the models. If testing on `512 MB`, temporarily set `VOICE_FAST_MODEL=""` and `VOICE_ACCURATE_MODEL=""` (keeping manual/OCR + Web Speech).
 4. Keep `ALLOW_ANONYMOUS=true` (for open public/reviewer demo without Google sign-in), or set all 5 `FIREBASE_*` env vars if enabling login.
 5. Once live, copy your Render backend URL, e.g.:
    `https://hisaab-api.onrender.com`

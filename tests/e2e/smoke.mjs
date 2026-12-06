@@ -1,3 +1,4 @@
+/* global document, getComputedStyle -- used inside page.evaluate(), which runs in the browser */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -168,8 +169,30 @@ async function main() {
       await assertNoAxeViolations(page, route);
     }
 
+    // 13. Keyboard only: skip link comes first, every tab-bar link can be reached and shows a focus ring
+    await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    // The app moves focus into the page after a route change, so check the skip link is first in order.
+    assert.equal(await page.evaluate(() => document.querySelector('a[href], button, input, select, textarea')?.className), 'skip-link');
+    await page.locator('.skip-link').focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'main');
+    const reached = new Set();
+    for (let presses = 0; presses < 60 && reached.size < 3; presses += 1) {
+      await page.keyboard.press('Tab');
+      const info = await page.evaluate(() => {
+        const el = document.activeElement;
+        const style = el ? getComputedStyle(el) : null;
+        return { route: el?.dataset?.route ?? '', ring: style ? style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 : false };
+      });
+      if (info.route) {
+        assert.ok(info.ring, `Tab-bar link "${info.route}" has no visible focus ring`);
+        reached.add(info.route);
+      }
+    }
+    assert.ok(reached.size >= 3, `Only reached ${[...reached].join(', ')} by keyboard`);
+
     assert.deepEqual(pageErrors, [], `Uncaught page errors: ${pageErrors.join('; ')}`);
-    console.log('E2E + Axe accessibility checks passed across all 13 checks (incl. edit bill & Hindi UI).');
+    console.log('E2E + Axe accessibility checks passed across all 13 checks (incl. edit bill, Hindi UI & keyboard navigation).');
   } finally {
     await browser?.close();
     server.kill();

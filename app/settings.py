@@ -23,22 +23,6 @@ def _model_name(env: dict[str, str], name: str, default: str) -> str:
     return value if value in _WHISPER_SIZES else default
 
 
-_PACKAGE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
-_FINGERPRINT = re.compile(r"^([0-9A-F]{2}:){31}[0-9A-F]{2}$")
-
-
-def _package(env: dict[str, str], name: str) -> str:
-    """An Android application id such as in.hisaab.app, else empty."""
-    value = env.get(name, "").strip()
-    return value if _PACKAGE.match(value) else ""
-
-
-def _fingerprints(env: dict[str, str], name: str) -> tuple[str, ...]:
-    """SHA-256 signing-certificate fingerprints, comma separated (upload key and Play's app-signing key)."""
-    values = (part.strip().upper() for part in env.get(name, "").split(","))
-    return tuple(value for value in values if _FINGERPRINT.match(value))
-
-
 _SAFE_TOKEN = re.compile(r"^[A-Za-z0-9._:-]{1,200}$")
 _SAFE_ORIGIN = re.compile(r"^https?://[A-Za-z0-9.-]+(?::\d{1,5})?$")
 
@@ -66,11 +50,16 @@ class Settings:
     max_body_bytes: int = 7 * 1024 * 1024  # base64 of a 5 MB photo, plus JSON
     max_image_bytes: int = 5 * 1024 * 1024
     scans_per_minute: int = 12
+    # Cap on AI requests from ALL callers together, so open (anonymous) demo mode cannot be
+    # used to burn the server's CPU from many addresses at once. 0 turns the cap off.
+    global_ai_requests_per_minute: int = 120
     max_concurrent_scans: int = 2
     ocr_threads: int = 0  # 0 = choose from CPU count
     trust_proxy: bool = True  # Cloud Run sits behind Google's front end
     voice_fast_model: str = "base"  # live captions; "" disables
-    voice_accurate_model: str = "turbo"  # final transcript (large-v3-turbo); "" disables
+    voice_accurate_model: str = (
+        "base"  # final transcript; "turbo" (large-v3-turbo) is more accurate but needs ~4 GB; "" disables
+    )
     max_voice_bytes: int = 1_500_000  # ~30 s of compressed speech
     voice_requests_per_minute: int = 60  # live captions send a request every few seconds
     voice_threads: int = 0  # 0 = choose from CPU count
@@ -85,26 +74,7 @@ class Settings:
     firebase_project_id: str = ""
     firebase_app_id: str = ""
     firebase_messaging_sender_id: str = ""
-    # Android app (Trusted Web Activity) that may open this site full-screen, without a URL bar.
-    android_package: str = ""
-    android_cert_fingerprints: tuple[str, ...] = ()
     cors_origins: tuple[str, ...] = ()
-
-    @property
-    def asset_links(self) -> list[dict]:
-        """Digital Asset Links statement proving the Play Store app and this site belong together."""
-        if not (self.android_package and self.android_cert_fingerprints):
-            return []
-        return [
-            {
-                "relation": ["delegate_permission/common.handle_all_urls"],
-                "target": {
-                    "namespace": "android_app",
-                    "package_name": self.android_package,
-                    "sha256_cert_fingerprints": list(self.android_cert_fingerprints),
-                },
-            }
-        ]
 
     @property
     def firebase_web_config(self) -> dict | None:
@@ -126,11 +96,12 @@ class Settings:
             production=env.get("APP_ENV", "").lower() == "production",
             allow_anonymous=env.get("ALLOW_ANONYMOUS", "").lower() == "true",
             scans_per_minute=_int(env, "SCANS_PER_MINUTE", 12, 1, 1000),
+            global_ai_requests_per_minute=_int(env, "GLOBAL_AI_REQUESTS_PER_MINUTE", 120, 0, 100_000),
             max_concurrent_scans=_int(env, "MAX_CONCURRENT_SCANS", 2, 1, 16),
             ocr_threads=_int(env, "OCR_THREADS", 0, 0, 64),
             trust_proxy=env.get("TRUST_PROXY", "true").lower() != "false",
             voice_fast_model=_model_name(env, "VOICE_FAST_MODEL", "base"),
-            voice_accurate_model=_model_name(env, "VOICE_ACCURATE_MODEL", "turbo"),
+            voice_accurate_model=_model_name(env, "VOICE_ACCURATE_MODEL", "base"),
             voice_threads=_int(env, "VOICE_THREADS", 0, 0, 64),
             tts_enabled=env.get("TTS_ENABLED", "true").lower() != "false",
             tts_requests_per_minute=_int(env, "TTS_REQUESTS_PER_MINUTE", 30, 1, 1000),
@@ -141,7 +112,5 @@ class Settings:
             firebase_project_id=_token(env, "FIREBASE_PROJECT_ID"),
             firebase_app_id=_token(env, "FIREBASE_APP_ID"),
             firebase_messaging_sender_id=_token(env, "FIREBASE_MESSAGING_SENDER_ID"),
-            android_package=_package(env, "ANDROID_PACKAGE"),
-            android_cert_fingerprints=_fingerprints(env, "ANDROID_CERT_SHA256"),
             cors_origins=_origins(env, "CORS_ORIGINS"),
         )

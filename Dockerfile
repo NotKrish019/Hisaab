@@ -16,10 +16,14 @@ COPY app ./app
 COPY public ./public
 COPY knowledge ./knowledge
 
+# Whisper sizes to bake into the image. "base" fits a 2 GB host; add turbo only for a 4 GB host:
+#   docker build --build-arg WHISPER_MODELS="base turbo" .
+ARG WHISPER_MODELS="base"
+
 # Download the OCR, speech-to-text, and TTS models at build time so they are baked into the image:
 # no model download on cold start, and nothing large lives in the git repo.
 RUN python -c "from app.ocr import RapidOcrEngine; RapidOcrEngine()" \
- && python -c "from faster_whisper import WhisperModel as W; W('base', compute_type='int8'); W('turbo', compute_type='int8')" \
+ && python -c "import sys; from faster_whisper import WhisperModel as W; [W(size, compute_type='int8') for size in sys.argv[1:]]" $WHISPER_MODELS \
  && python -c "from app.tts import ensure_kokoro_files; ensure_kokoro_files()"
 
 # Run as an unprivileged user; models are read-only from here on.

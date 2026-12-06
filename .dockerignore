@@ -5,7 +5,6 @@ coverage
 tests
 ml
 sample-bills
-android
 docs
 **/__pycache__
 .pytest_cache

@@ -221,7 +221,7 @@ def test_microphone_is_allowed_for_this_site_only():
 def test_voice_model_names_are_validated():
     settings = Settings.from_env({"VOICE_FAST_MODEL": "tiny", "VOICE_ACCURATE_MODEL": "gpt-9"})
     assert settings.voice_fast_model == "tiny"
-    assert settings.voice_accurate_model == "turbo"
+    assert settings.voice_accurate_model == "base"
 
 
 def test_build_hotwords_includes_suppliers_and_shop_terms():

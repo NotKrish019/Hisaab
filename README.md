@@ -19,12 +19,45 @@ They do it to answer three questions:
 > amount every week (bills of ₹5,691 + ₹2,479 + ₹1,768 get one ₹10,000 payment) and tracks "paid till" dates in a paper ledger.
 > Its real supplier bills (for example a Marg ERP invoice with MRP, discount % and net-rate columns) are what the scanner is tuned on.
 
-**No external AI API is used.** Bill reading (OCR + parser) and speech-to-text (Whisper) run on our own Cloud Run server
+**No external AI API is used.** Bill reading (OCR + parser) and speech-to-text (Whisper) run on our own server
 from open-source models. Firebase is used only for Google sign-in and storing each shopkeeper's own data.
 
 ---
 
+## Who it's for
+
+Hisaab is for the owner of a small wholesale-buying shop (cloth, cosmetics, kirana, hardware) who buys on credit from several suppliers, keeps a paper *bahi-khata*, and is more comfortable speaking Hindi or Hinglish than typing English. They have no accountant, so nobody checks the supplier's bills for them.
+
+**The problem in one line:** a shop that cannot see what it owes, what it has paid, and whether the supplier's bill is right quietly loses money every month.
+
+## How it decides
+
+Hisaab decides what to do from the situation in front of it:
+
+| Situation | What Hisaab decides |
+|---|---|
+| A bill photo arrives | Straightens it, reads it, then **checks the bill's own arithmetic**. A low-confidence reading is shown for correction, never saved silently. |
+| The supplier prints MRP, discount % and net rate | Reads the net rate as what the shop pays and drops a discount % unless the maths confirms it. |
+| A payment is made | Settles bills **oldest first** and gives a "paid till" date. A rounded weekly payment keeps its extra as advance. |
+| The supplier's balance differs from the khata | Explains the likely reason (for example an unrecorded UPI payment) instead of just showing a gap. |
+| A rate rises, or another supplier is cheaper | Flags it as "worth checking", not as an accusation. |
+| The shopkeeper speaks | Understands Hindi, Hinglish or English, shows a **confirm card**, and only saves after one tap. |
+| A new supplier's bill layout is unfamiliar | Learns its column layout from the shopkeeper's corrections and reuses it next time. |
+| The server is unreachable | Everything except scanning and voice keeps working offline. |
+
+## Limits
+
+- Bills are mostly Indian GST or wholesale invoices (Marg, Tally, dot-matrix), photographed on a phone.
+- Amounts are kept in whole paise to avoid rounding drift. Currency is INR only.
+- The OCR and parser are tuned on a real shop's bills plus **synthetic** bills; the accuracy table below says which is which. Handwritten bills are not supported.
+- Voice works best in a quiet shop with one speaker. Every voice action needs a confirm tap, so a mis-heard number is caught before it is saved.
+- Hisaab flags what looks wrong; it does not prove a supplier overcharged, and it is not an accounting or GST-filing tool.
+- The public demo runs with open access (capped, see [SECURITY.md](SECURITY.md)); real use should turn on Google sign-in.
+
+---
+
 ## Contents
+- [Who it's for](#who-its-for) · [How it decides](#how-it-decides) · [Limits](#limits)
 - [What it does](#what-it-does)
 - [Architecture](#architecture)
 - [How a bill is read](#how-a-bill-is-read)
@@ -71,7 +104,7 @@ flowchart LR
         UI --> Logic --> Local
     end
 
-    subgraph CloudRun["Google Cloud Run: our FastAPI server (stores nothing)"]
+    subgraph Server["Our FastAPI server in Docker (Render, Cloud Run or any container host); stores nothing"]
         API["API + security layer<br/>token check · rate limits · CSP"]
         OCR["Bill reader<br/>PP-OCRv6 + parser + self-check"]
         STT["Speech-to-text<br/>Whisper base / small"]
@@ -92,7 +125,7 @@ flowchart LR
 ```
 
 - **The phone does the bookkeeping.** Ledger maths, checks and voice-command understanding all run on the phone, so the khata opens instantly and works offline.
-- **The server does the heavy AI work** (OCR and speech) with open-source models baked into the container image. It keeps no state, so Cloud Run can scale it to zero.
+- **The server does the heavy AI work** (OCR and speech) with open-source models baked into the container image. It keeps no state, so the host can scale it to zero.
 - **Firestore holds each shopkeeper's data** under their own user id, protected by [security rules](firestore.rules).
 
 ---
@@ -237,7 +270,7 @@ sequenceDiagram
     S->>P: Tap Save → khata, totals and "paid till" update
 ```
 
-- **Speech-to-text & TTS:** OpenAI's open-source Whisper models (MIT licence; `base` for live captions, `large-v3-turbo` with beam search and shop hotwords for the final read) via faster-whisper, plus **Kokoro-82M** (Apache-2.0) via kokoro-onnx for natural Hinglish and English voice replies—all int8 on CPU on our server. No audio is stored and no third-party API is called.
+- **Speech-to-text & TTS:** OpenAI's open-source Whisper models (MIT licence; `base` by default for both live captions and the final read; `large-v3-turbo` with beam search and shop hotwords is available on hosts with 4 GB or more) via faster-whisper, plus **Kokoro-82M** (Apache-2.0) via kokoro-onnx for natural Hinglish and English voice replies—all int8 on CPU on our server. No audio is stored and no third-party API is called.
 - **Prompting the speech model:** Whisper accepts an initial prompt. We send the shop's own supplier names plus example Hinglish payment sentences, which steers spelling *and script*:
 
   | Spoken (Hindi) | Without prompt | With our prompt |
@@ -414,6 +447,7 @@ flowchart LR
     V --> M["Models run in memory<br/>nothing stored"]
 ```
 
+- **Open-demo protection.** With `ALLOW_ANONYMOUS=true` (public demo, no sign-in) every caller is rate limited by address, **and** all callers share one global budget (`GLOBAL_AI_REQUESTS_PER_MINUTE`, default 120) so many addresses cannot add up to unbounded CPU use. Rate-limited replies carry `Retry-After`. See [SECURITY.md](SECURITY.md) for the full threat model.
 - **No secrets in the repo.** The Firebase web config is public by design and comes from environment variables. Bill photos and voice clips are processed in memory and never stored.
 - **Sign-in:** Firebase Authentication with Google accounts. The scanning and voice APIs verify the Firebase ID token (RS256 signature against Google's cached public keys, project, issuer, expiry) on every request.
 - **Data:** [Firestore rules](firestore.rules) give each user access only to `users/{their uid}` and check record shapes and sizes; everything else is denied. Signing out wipes that account's copy from the phone.
@@ -423,7 +457,8 @@ flowchart LR
 - The container runs as a non-root user.
 
 ## Accessibility
-- Semantic landmarks, a skip link, and a label on every input.
+- Semantic landmarks, a skip link that moves focus without disturbing the page route, and a label on every input.
+- **Keyboard-only use is tested**: the E2E suite checks that the skip link comes first, works, and that every main navigation link is reachable with a visible focus ring.
 - `aria-live` status for scanning, checks and sign-in errors; focus moves to each new page's heading.
 - Visible focus rings, 44 px touch targets, WCAG-AA colour contrast, and support for reduced motion.
 - **Voice entry in Hindi/Hinglish & Hindi UI toggle** (`हिन्दी / EN`): navigation, headings, forms, and confirmations work in Hindi or English; voice replies come back in the language asked, and saved bills can be edited any time.
@@ -434,15 +469,15 @@ flowchart LR
 - **No duplicate voice uploads**: live captions polish incrementally only when audio grows, and finishing reuses live drafts with a single `accurate` pass (plus adaptive `beam_size` for short CPU clips).
 - **Sideways detection & downscale-first retries**: a box-only detection pass decides whether to rotate before full OCR, winning rotation is reused, QR detection reuses a cached detector on the prepared image, and retries try `0.8×` before upscaling.
 - **TTS feels instant**: Kokoro-82M warms up at startup and the browser prefetches voice replies in the background with in-flight deduplication.
-- Models are baked into the container image, so there are no downloads at start-up, and the server is stateless, so Cloud Run can scale it to zero.
+- Models are baked into the container image, so there are no downloads at start-up, and the server is stateless, so the host can scale it to zero.
 - Network-first service worker; the pinned Firebase SDK is cached for offline starts.
 
 ## Testing
 
 ```bash
-python -m pytest --cov            # 348 tests (347 unit/API + 1 real-OCR integration)
-npm install && npm test           # 252 unit tests: ledger, checks, audit, layout learning, export, storage, sync, voice, i18n, config, PWA cache
-npm run test:e2e                  # headless Chromium E2E + Axe WCAG 2.1 AA audit across all screens
+python -m pytest --cov            # 372 tests, 94% line coverage of app/ (CI fails below 85%)
+npm install && npm run coverage   # 252 unit tests, ~91% line coverage (CI fails below 80%): ledger, checks, audit, layout learning, export, storage, sync, voice, i18n, config, PWA cache
+npm run test:e2e                  # headless Chromium E2E + Axe WCAG 2.1 AA audit across all screens + keyboard-only navigation
 ruff check . && npx eslint .      # lint (both clean)
 ```
 
@@ -485,7 +520,7 @@ app/                 Python FastAPI server (stateless)
   knowledge.py       Reads the OKF knowledge bundle (column vocabulary)
   profiles.py        Validates and matches learned supplier layouts sent with a scan
   verify.py          Arithmetic self-check → confidence + notes
-  voice.py           Whisper speech-to-text (base + turbo) with supplier-aware prompting and hotwords
+  voice.py           Whisper speech-to-text (base by default, optional turbo) with supplier-aware prompting and hotwords
   tts.py             Kokoro-82M neural Hinglish/English text-to-speech
   security.py        Upload validation, rate limiting, security headers
 firestore.rules      Per-user access to the khata
@@ -505,7 +540,7 @@ Without the `FIREBASE_*` variables Hisaab runs locally without sign-in and keeps
 ### Sign-in setup (Firebase, free Spark plan)
 1. Create a project at [console.firebase.google.com](https://console.firebase.google.com), add a **Web app**, and put its config in the environment (see [`.env.example`](.env.example)).
 2. **Authentication → Sign-in method**: turn on **Google**.
-3. **Authentication → Settings → Authorized domains**: add your Cloud Run domain.
+3. **Authentication → Settings → Authorized domains**: add your frontend (Vercel) domain.
 4. **Firestore Database → Create database** (production mode, region `asia-south1`), then paste [`firestore.rules`](firestore.rules) into **Rules** and publish.
 
 ## Deploy (Vercel + Render, or Cloud Run)

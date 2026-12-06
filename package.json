@@ -5,7 +5,7 @@
   "scripts": {
     "test": "node --test \"tests/js/*.test.js\"",
     "test:e2e": "node tests/e2e/smoke.mjs",
-    "coverage": "node --test --experimental-test-coverage \"tests/js/*.test.js\"",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-lines=80 \"tests/js/*.test.js\"",
     "lint": "eslint ."
   },
   "license": "MIT",

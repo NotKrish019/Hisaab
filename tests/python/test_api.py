@@ -216,3 +216,29 @@ def test_cors_origins_and_cross_origin_headers():
 
     denied = client.get("/api/status", headers={"origin": "https://evil.example.com"})
     assert "access-control-allow-origin" not in denied.headers
+
+
+def test_rate_limited_replies_say_when_to_retry():
+    client = client_for(FakeReader(), scans_per_minute=1)
+    body = {"imageBase64": JPEG, "mimeType": "image/jpeg"}
+    scan(client, body)
+    limited = scan(client, body)
+    assert limited.status_code == 429
+    assert limited.headers["Retry-After"] == "30"
+
+
+def test_global_cap_limits_all_callers_together():
+    client = client_for(FakeReader(), global_ai_requests_per_minute=2)
+    body = {"imageBase64": JPEG, "mimeType": "image/jpeg"}
+    statuses = []
+    for address in ("1.1.1.1", "2.2.2.2", "3.3.3.3"):
+        # Different callers each stay under their own limit; only the shared budget runs out.
+        statuses.append(client.post("/api/bills/extract", json=body, headers={"x-forwarded-for": address}).status_code)
+    assert statuses == [200, 200, 429]
+    assert "busy" in client.post("/api/bills/extract", json=body).json()["error"]
+
+
+def test_global_cap_can_be_switched_off():
+    client = client_for(FakeReader(), global_ai_requests_per_minute=0)
+    body = {"imageBase64": JPEG, "mimeType": "image/jpeg"}
+    assert all(scan(client, body).status_code == 200 for _ in range(5))

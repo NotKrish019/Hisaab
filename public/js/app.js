@@ -53,6 +53,12 @@ let firstRender = true;
 let focusNextInitial = false;
 let currentDepth = 0;
 
+// The page routes on the URL hash, so the skip link must not change it: move focus instead.
+document.querySelector('.skip-link')?.addEventListener('click', (event) => {
+  event.preventDefault();
+  document.getElementById('main')?.focus();
+});
+
 const ctx = {
   aiEnabled: false,
   voiceEnabled: false,

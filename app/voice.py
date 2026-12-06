@@ -5,7 +5,8 @@ int8 on CPU). No audio leaves our server and no external API is called.
 
 Two quality levels:
   * "fast"     - Whisper base, ~2 s: live captions while the shopkeeper speaks.
-  * "accurate" - Whisper large-v3-turbo (beam_size=5, hotwords, multilingual): the final transcript.
+  * "accurate" - the final transcript. Same model as "fast" by default; with VOICE_ACCURATE_MODEL=turbo it is
+    large-v3-turbo (beam_size=5, hotwords, multilingual).
 
 Prompt biasing: Whisper accepts an "initial prompt" that steers spelling and
 script. We pass the shop's own supplier names plus example Hinglish payment

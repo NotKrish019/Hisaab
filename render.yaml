@@ -1,7 +1,8 @@
 # Render Blueprint for Hisaab's FastAPI + self-hosted ML backend (RapidOCR + Whisper + Kokoro TTS).
 # Plan note:
-#   - `standard` (2 GB RAM) runs RapidOCR + Whisper base + Kokoro cleanly (or turbo with tighter concurrency).
-#   - Free tier (512 MB RAM) will OOM if Whisper large-v3-turbo loads; on 512 MB set VOICE_FAST_MODEL="",
+#   - `standard` (2 GB RAM) runs RapidOCR + Whisper base + Kokoro cleanly. Whisper turbo needs a 4 GB plan
+#     and a build with WHISPER_MODELS="base turbo" (a Docker build arg).
+#   - Free tier (512 MB RAM) is too small for the models; on 512 MB set VOICE_FAST_MODEL="",
 #     VOICE_ACCURATE_MODEL="", TTS_ENABLED="false" to keep OCR scanning light, or use Standard/Pro.
 services:
   - type: web
@@ -25,7 +26,7 @@ services:
       - key: VOICE_FAST_MODEL
         value: base
       - key: VOICE_ACCURATE_MODEL
-        value: turbo
+        value: base
       - key: TTS_ENABLED
         value: "true"
       - key: FIREBASE_API_KEY
