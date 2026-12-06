@@ -216,28 +216,123 @@ function pendingPanel(view, ctx, ledgers, pending) {
 
 /* ---------- The pay screen ---------- */
 
-export function renderPayment(view, ctx, params) {
-  const { bills, payments, suppliers } = getData();
-  const ledgers = buildLedgers(bills, payments, suppliers);
-  view.append(el('p', { class: 'eyebrow' }, t('payEyebrow')), el('h1', { tabindex: '-1', class: 'display' }, t('payHeading')));
+/** The supplier to preselect: the one asked for, else the first who is owed money. */
+function initialSupplierKey(ledgers, requested) {
+  if (ledgers.some((ledger) => ledger.key === requested)) return requested;
+  return ledgers.find((ledger) => ledger.balanceDue > 0)?.key ?? ledgers[0].key;
+}
 
-  const pending = getPendingUpi();
-  if (pending) view.append(pendingPanel(view, ctx, ledgers, pending));
+/** One-tap amounts: what is owed, and that rounded up to the next ₹500. */
+function quickAmounts(ledger) {
+  if (!ledger || ledger.balanceDue <= 0) return [];
+  const round = Math.ceil(ledger.balanceDue / 500) * 500;
+  const choices = [[`Full due ${formatINR(ledger.balanceDue)}`, ledger.balanceDue]];
+  if (round !== ledger.balanceDue) choices.push([`Round ${formatINR(round)}`, round]);
+  return choices;
+}
 
-  if (!ledgers.length) {
-    view.append(el('section', { class: 'card' },
-      el('p', {}, 'Add a supplier or a bill first, then pay them from here.'),
-      el('a', { class: 'button', href: '#/add' }, 'Add a bill'),
-    ));
-    return;
+function submitLabel(mode, money, upiApp) {
+  if (!mode) return 'Choose cash or UPI above';
+  if (mode === 'cash') return `Cash given · save ${money}`;
+  if (mode === 'upi') return `Pay ${money} with ${upiApp === 'any' ? 'UPI' : UPI_APP_NAMES[upiApp]}`;
+  return `Save ${money} payment`;
+}
+
+/** Payment method: a big choice, preset when it was spoken. */
+function createModePicker(requestedMode) {
+  const inputs = PAYMENT_MODES.map((mode) =>
+    el('input', { type: 'radio', name: 'pay-mode', value: mode, class: 'visually-hidden', id: `pay-mode-${mode}`, checked: mode === requestedMode }),
+  );
+  const cards = el(
+    'fieldset',
+    { class: 'mode-choice' },
+    el('legend', {}, 'How are you paying?'),
+    el('div', { class: 'mode-grid' }, inputs.map((input) => {
+      const option = MODE_OPTIONS[input.value];
+      return el(
+        'label',
+        { class: 'mode-card', for: input.id },
+        input,
+        el('span', { class: 'mode-icon', 'aria-hidden': 'true' }, svgIcon(option.paths)),
+        el('span', { class: 'mode-label' }, option.label),
+        option.hint ? el('span', { class: 'mode-hint' }, option.hint) : null,
+      );
+    })),
+  );
+  return { cards, selected: () => inputs.find((input) => input.checked)?.value ?? null };
+}
+
+/** Reads a UPI QR from a photo into the UPI ID field. */
+async function readUpiQr(file, { upiId, upiNote }) {
+  try {
+    const codes = await new globalThis.BarcodeDetector({ formats: ['qr_code'] }).detect(await createImageBitmap(file));
+    const found = codes.map((code) => parseUpiQr(code.rawValue)).find(Boolean);
+    if (!found) {
+      upiNote.textContent = 'No UPI QR found in that photo. Try again closer, or type the UPI ID.';
+      return false;
+    }
+    upiId.value = found.upi;
+    upiId.dataset.touched = '1';
+    upiNote.textContent = found.name ? `QR belongs to: ${found.name}` : 'UPI ID read from the QR.';
+    return true;
+  } catch {
+    upiNote.textContent = 'Could not read the QR. Type the UPI ID instead.';
+    return false;
   }
+}
 
-  const requested = params.get('supplier');
-  const selectedKey = ledgers.some((ledger) => ledger.key === requested)
-    ? requested
-    : ledgers.find((ledger) => ledger.balanceDue > 0)?.key ?? ledgers[0].key;
+/** UPI details: which app, and the supplier's UPI ID (typed, or scanned from their QR). */
+function createUpiPanel({ initialApp, onChange }) {
+  let app = initialApp;
+  const upiId = el('input', { type: 'text', inputmode: 'email', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '80', placeholder: 'e.g. radharaman@okaxis' });
+  const upiNote = el('p', { class: 'field-hint', 'aria-live': 'polite' });
+  upiId.addEventListener('input', () => {
+    upiId.dataset.touched = '1';
+  });
+  const appInputs = UPI_APPS.map((name) =>
+    el('input', {
+      type: 'radio',
+      name: 'upi-app',
+      value: name,
+      class: 'visually-hidden',
+      checked: name === app,
+      onChange: () => {
+        app = name;
+        onChange();
+      },
+    }),
+  );
+  const appChips = el(
+    'fieldset',
+    { class: 'app-choice' },
+    el('legend', { class: 'upi-box-title' }, 'Pay with'),
+    el('div', { class: 'app-chips' }, appInputs.map((input) => el('label', { class: 'chip app-chip' }, input, el('span', {}, UPI_APP_NAMES[input.value])))),
+  );
+  const qrInput = el('input', {
+    type: 'file', accept: 'image/*', capture: 'environment', hidden: true, 'aria-hidden': 'true',
+    onChange: async (event) => {
+      const [file] = event.target.files;
+      event.target.value = '';
+      if (file && (await readUpiQr(file, { upiId, upiNote }))) onChange();
+    },
+  });
+  const box = el(
+    'div',
+    { class: 'upi-box stack' },
+    appChips,
+    field({ label: 'Supplier’s UPI ID', control: upiId }),
+    qrSupported() ? el('button', { type: 'button', class: 'button ghost small', onClick: () => qrInput.click() }, 'Scan their UPI QR') : null,
+    qrInput,
+    upiNote,
+  );
+  return { box, upiId, app: () => app };
+}
+
+/** The payment form: pick a supplier, an amount and how it was paid. */
+function renderPayForm(view, ctx, ledgers, params) {
+  const selectedKey = initialSupplierKey(ledgers, params.get('supplier'));
   const requestedMode = PAYMENT_MODES.includes(params.get('mode')) ? params.get('mode') : null;
-  let upiApp = UPI_APPS.includes(params.get('app')) ? params.get('app') : 'any';
+  const initialApp = UPI_APPS.includes(params.get('app')) ? params.get('app') : 'any';
 
   const supplier = el('select', { required: true },
     ledgers.map((ledger) => el('option', { value: ledger.key, selected: ledger.key === selectedKey },
@@ -253,140 +348,36 @@ export function renderPayment(view, ctx, params) {
   const quick = el('div', { class: 'quick-amounts', role: 'group', 'aria-label': 'Quick amounts' });
   const errorBox = el('div', { class: 'error-list', role: 'alert', tabindex: '-1' });
   const submit = el('button', { type: 'submit', class: 'button block pay-submit' });
-
-  /* Payment method: a big choice, preset when it was spoken. */
-  const modeInputs = PAYMENT_MODES.map((mode) =>
-    el('input', { type: 'radio', name: 'pay-mode', value: mode, class: 'visually-hidden', id: `pay-mode-${mode}`, checked: mode === requestedMode }),
-  );
-  const modeCards = el(
-    'fieldset',
-    { class: 'mode-choice' },
-    el('legend', {}, 'How are you paying?'),
-    el('div', { class: 'mode-grid' }, modeInputs.map((input) => {
-      const option = MODE_OPTIONS[input.value];
-      return el(
-        'label',
-        { class: 'mode-card', for: input.id },
-        input,
-        el('span', { class: 'mode-icon', 'aria-hidden': 'true' }, svgIcon(option.paths)),
-        el('span', { class: 'mode-label' }, option.label),
-        option.hint ? el('span', { class: 'mode-hint' }, option.hint) : null,
-      );
-    })),
-  );
-  const selectedMode = () => modeInputs.find((input) => input.checked)?.value ?? null;
-
-  /* UPI details: which app, and the supplier's UPI ID. */
-  const upiId = el('input', { type: 'text', inputmode: 'email', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '80', placeholder: 'e.g. radharaman@okaxis' });
-  const upiNote = el('p', { class: 'field-hint', 'aria-live': 'polite' });
-  const appInputs = UPI_APPS.map((app) =>
-    el('input', {
-      type: 'radio',
-      name: 'upi-app',
-      value: app,
-      class: 'visually-hidden',
-      checked: app === upiApp,
-      onChange: () => {
-        upiApp = app;
-        refresh();
-      },
-    }),
-  );
-  const appChips = el(
-    'fieldset',
-    { class: 'app-choice' },
-    el('legend', { class: 'upi-box-title' }, 'Pay with'),
-    el(
-      'div',
-      { class: 'app-chips' },
-      appInputs.map((input) =>
-        el('label', { class: 'chip app-chip' }, input, el('span', {}, UPI_APP_NAMES[input.value])),
-      ),
-    ),
-  );
-  const qrInput = el('input', {
-    type: 'file', accept: 'image/*', capture: 'environment', hidden: true, 'aria-hidden': 'true',
-    onChange: async (event) => {
-      const [file] = event.target.files;
-      event.target.value = '';
-      if (!file) return;
-      try {
-        const codes = await new globalThis.BarcodeDetector({ formats: ['qr_code'] }).detect(await createImageBitmap(file));
-        const found = codes.map((code) => parseUpiQr(code.rawValue)).find(Boolean);
-        if (!found) {
-          upiNote.textContent = 'No UPI QR found in that photo. Try again closer, or type the UPI ID.';
-          return;
-        }
-        upiId.value = found.upi;
-        upiId.dataset.touched = '1';
-        upiNote.textContent = found.name ? `QR belongs to: ${found.name}` : 'UPI ID read from the QR.';
-        refresh();
-      } catch {
-        upiNote.textContent = 'Could not read the QR. Type the UPI ID instead.';
-      }
-    },
-  });
-  const upiBox = el(
-    'div',
-    { class: 'upi-box stack' },
-    appChips,
-    field({ label: 'Supplier’s UPI ID', control: upiId }),
-    qrSupported()
-      ? el('button', { type: 'button', class: 'button ghost small', onClick: () => qrInput.click() }, 'Scan their UPI QR')
-      : null,
-    qrInput,
-    upiNote,
-  );
-
+  const modePicker = createModePicker(requestedMode);
+  const upi = createUpiPanel({ initialApp, onChange: () => refresh() });
   const selectedLedger = () => ledgers.find((ledger) => ledger.key === supplier.value);
+  const setAmount = (sum) => {
+    amount.value = String(sum);
+    refresh();
+  };
 
-  const refresh = () => {
+  function refresh() {
     const ledger = selectedLedger();
     const value = cleanAmount(amount.value);
-    const mode = selectedMode();
-
-    split.replaceChildren(ledger ? splitRows(ledger, value, (pick) => {
-      amount.value = String(pick);
-      refresh();
-    }) : '');
-
-    const round = ledger && ledger.balanceDue > 0 ? Math.ceil(ledger.balanceDue / 500) * 500 : 0;
-    quick.replaceChildren(...(ledger && ledger.balanceDue > 0
-      ? [[`Full due ${formatINR(ledger.balanceDue)}`, ledger.balanceDue], ...(round !== ledger.balanceDue ? [[`Round ${formatINR(round)}`, round]] : [])]
-      : []).map(([label, sum]) => el('button', {
-      type: 'button',
-      class: 'chip',
-      onClick: () => {
-        amount.value = String(sum);
-        refresh();
-      },
-    }, label)));
-
-    upiBox.hidden = mode !== 'upi';
-    if (ledger && !upiId.dataset.touched) upiId.value = ledger.upi || '';
-
-    const money = value ? formatINR(value) : '';
+    const mode = modePicker.selected();
+    split.replaceChildren(ledger ? splitRows(ledger, value, setAmount) : '');
+    quick.replaceChildren(...quickAmounts(ledger).map(([label, sum]) => el('button', { type: 'button', class: 'chip', onClick: () => setAmount(sum) }, label)));
+    upi.box.hidden = mode !== 'upi';
+    if (ledger && !upi.upiId.dataset.touched) upi.upiId.value = ledger.upi || '';
     submit.disabled = !ledger || !value || !mode;
-    submit.textContent = !mode
-      ? 'Choose cash or UPI above'
-      : mode === 'cash' ? `Cash given · save ${money}`
-        : mode === 'upi' ? `Pay ${money} with ${upiApp === 'any' ? 'UPI' : UPI_APP_NAMES[upiApp]}`
-          : `Save ${money} payment`;
-  };
-  upiId.addEventListener('input', () => {
-    upiId.dataset.touched = '1';
-  });
+    submit.textContent = submitLabel(mode, value ? formatINR(value) : '', upi.app());
+  }
 
   const startUpi = (ledger, value) => {
-    const id = normalizeUpiId(upiId.value);
+    const id = normalizeUpiId(upi.upiId.value);
     if (!id) {
       errorBox.replaceChildren(el('p', {}, 'Enter the supplier’s UPI ID (like name@okaxis), or scan their UPI QR.'));
-      upiId.focus();
+      upi.upiId.focus();
       return;
     }
     saveSupplier({ name: ledger.name, upi: id }); // remembered for next time
-    const url = upiPayUrl({ upi: id, name: ledger.name, amount: value, note: `Hisaab ${ledger.name}`.slice(0, 50), app: upiApp });
-    const pendingPayment = { supplierName: ledger.name, amount: value, date: date.value || todayISO(), mode: 'upi', upiApp, note: cleanText(note.value), url };
+    const url = upiPayUrl({ upi: id, name: ledger.name, amount: value, note: `Hisaab ${ledger.name}`.slice(0, 50), app: upi.app() });
+    const pendingPayment = { supplierName: ledger.name, amount: value, date: date.value || todayISO(), mode: 'upi', upiApp: upi.app(), note: cleanText(note.value), url };
     setPendingUpi(pendingPayment);
     // Show "did it go through?" now, so it is waiting when they come back from the UPI app.
     view.querySelector('.pending-upi')?.remove();
@@ -395,40 +386,33 @@ export function renderPayment(view, ctx, params) {
     el('a', { href: url, rel: 'noopener' }).click(); // Android opens the UPI app (or its app chooser)
   };
 
+  const onSubmit = (event) => {
+    event.preventDefault();
+    errorBox.replaceChildren();
+    const ledger = selectedLedger();
+    const value = cleanAmount(amount.value);
+    const mode = modePicker.selected();
+    if (!ledger || !value || !mode) return;
+    if (mode === 'upi') {
+      startUpi(ledger, value);
+      return;
+    }
+    const result = savePayment(view, ctx, ledgers, { supplierName: ledger.name, amount: value, date: date.value, mode, note: cleanText(note.value) });
+    if (!result.ok) {
+      errorBox.replaceChildren(el('ul', {}, result.errors.map((error) => el('li', {}, error))));
+      errorBox.focus();
+    }
+  };
+
   const form = el(
     'form',
-    {
-      class: 'card stack pay-form',
-      novalidate: true,
-      'aria-label': 'Payment details',
-      onInput: refresh,
-      onChange: refresh,
-      onSubmit: (event) => {
-        event.preventDefault();
-        errorBox.replaceChildren();
-        const ledger = selectedLedger();
-        const value = cleanAmount(amount.value);
-        const mode = selectedMode();
-        if (!ledger || !value || !mode) return;
-        if (mode === 'upi') {
-          startUpi(ledger, value);
-          return;
-        }
-        const result = savePayment(view, ctx, ledgers, {
-          supplierName: ledger.name, amount: value, date: date.value, mode, note: cleanText(note.value),
-        });
-        if (!result.ok) {
-          errorBox.replaceChildren(el('ul', {}, result.errors.map((error) => el('li', {}, error))));
-          errorBox.focus();
-        }
-      },
-    },
+    { class: 'card stack pay-form', novalidate: true, 'aria-label': 'Payment details', onInput: refresh, onChange: refresh, onSubmit },
     field({ label: 'Supplier', control: supplier }),
     field({ label: 'Amount (₹)', control: amount }),
     quick,
     el('section', { class: 'split-section', 'aria-label': 'How this pays the bills' }, el('p', { class: 'split-heading' }, 'Bills it clears, oldest first'), split),
-    modeCards,
-    upiBox,
+    modePicker.cards,
+    upi.box,
     el(
       'details',
       { class: 'more-details' },
@@ -442,4 +426,22 @@ export function renderPayment(view, ctx, params) {
   view.append(form);
   refresh();
   if (params.get('voice') && !amount.value) amount.focus();
+}
+
+export function renderPayment(view, ctx, params) {
+  const { bills, payments, suppliers } = getData();
+  const ledgers = buildLedgers(bills, payments, suppliers);
+  view.append(el('p', { class: 'eyebrow' }, t('payEyebrow')), el('h1', { tabindex: '-1', class: 'display' }, t('payHeading')));
+
+  const pending = getPendingUpi();
+  if (pending) view.append(pendingPanel(view, ctx, ledgers, pending));
+
+  if (!ledgers.length) {
+    view.append(el('section', { class: 'card' },
+      el('p', {}, 'Add a supplier or a bill first, then pay them from here.'),
+      el('a', { class: 'button', href: '#/add' }, 'Add a bill'),
+    ));
+    return;
+  }
+  renderPayForm(view, ctx, ledgers, params);
 }

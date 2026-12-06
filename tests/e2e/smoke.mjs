@@ -130,6 +130,21 @@ async function main() {
     await page.locator('h1', { hasText: 'Payment saved' }).waitFor();
     await assertNoAxeViolations(page, 'Payment receipt');
 
+    // 7b. UPI payment: needs a UPI ID, then waits for the shopkeeper to confirm it went through
+    await page.goto(`${baseUrl}/#/pay`, { waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByLabel('Amount (₹)').fill('300');
+    await page.locator('label.mode-card', { hasText: 'UPI' }).click();
+    await page.locator('.pay-submit').click();
+    await page.locator('.error-list p', { hasText: 'Enter the supplier' }).waitFor();
+    await page.getByLabel('Supplier’s UPI ID').fill('trader@okaxis');
+    await assertNoAxeViolations(page, 'Pay form (UPI)');
+    await page.locator('.pay-submit').click();
+    await page.locator('.pending-upi').waitFor();
+    await assertNoAxeViolations(page, 'UPI pending panel');
+    await page.getByRole('button', { name: 'It failed / cancel' }).click();
+    await page.locator('.pending-upi').waitFor({ state: 'detached' });
+
     // 8. Add bill form (validation + save)
     await page.goto(`${baseUrl}/#/add`, { waitUntil: 'networkidle' });
     await page.locator('h1', { hasText: 'Add a bill' }).waitFor();
