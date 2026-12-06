@@ -152,7 +152,7 @@ def find_gstin(text: str) -> tuple[str, bool] | None:
     compact = re.sub(r"[^0-9A-Za-z]", "", text).upper()
     shaped = [
         candidate
-        for start in range(0, max(0, len(compact) - 14))
+        for start in range(max(0, len(compact) - 14))
         if _GSTIN_SHAPE.match(candidate := _repair_gstin(compact[start : start + 15]))
     ]
     # Prefer a window whose checksum verifies; repairs can create false shapes.

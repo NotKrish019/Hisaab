@@ -230,10 +230,11 @@ def test_rate_limited_replies_say_when_to_retry():
 def test_global_cap_limits_all_callers_together():
     client = client_for(FakeReader(), global_ai_requests_per_minute=2)
     body = {"imageBase64": JPEG, "mimeType": "image/jpeg"}
-    statuses = []
-    for address in ("1.1.1.1", "2.2.2.2", "3.3.3.3"):
-        # Different callers each stay under their own limit; only the shared budget runs out.
-        statuses.append(client.post("/api/bills/extract", json=body, headers={"x-forwarded-for": address}).status_code)
+    # Different callers each stay under their own limit; only the shared budget runs out.
+    statuses = [
+        client.post("/api/bills/extract", json=body, headers={"x-forwarded-for": address}).status_code
+        for address in ("1.1.1.1", "2.2.2.2", "3.3.3.3")
+    ]
     assert statuses == [200, 200, 429]
     assert "busy" in client.post("/api/bills/extract", json=body).json()["error"]
 

@@ -39,6 +39,17 @@ def line_adds_up(item: dict) -> bool:
     return bool(discount) and _close(gross * (1 - discount / 100), item["amount"])
 
 
+def _missing_field_notes(bill: ParsedBill) -> list[str]:
+    """What the scan could not find on the bill, in the order a shopkeeper would check it."""
+    missing = [
+        (bill.total is None, "Could not find the bill total. Please type it in."),
+        (not bill.supplierName, "Could not read the supplier name."),
+        (not bill.billDate, "Could not read the bill date."),
+        (not bill.items, "No item lines were read; totals can still be saved."),
+    ]
+    return [message for is_missing, message in missing if is_missing]
+
+
 def verify(bill: ParsedBill, mean_ocr_score: float) -> Verification:
     notes = list(bill.notes)
 
@@ -55,14 +66,7 @@ def verify(bill: ParsedBill, mean_ocr_score: float) -> Verification:
         added_tax = 0.0 if bill.taxIncluded else bill.tax
         reconcile = _close(base - bill.discount + added_tax + bill.roundOff, bill.total)
 
-    if bill.total is None:
-        notes.append("Could not find the bill total. Please type it in.")
-    if not bill.supplierName:
-        notes.append("Could not read the supplier name.")
-    if not bill.billDate:
-        notes.append("Could not read the bill date.")
-    if not bill.items:
-        notes.append("No item lines were read; totals can still be saved.")
+    notes.extend(_missing_field_notes(bill))
     if checked and lines_ok < len(checked):
         notes.append(f"{len(checked) - lines_ok} item line(s) don't multiply out. Compare them with the paper bill.")
     if reconcile is False:
