@@ -9,4 +9,4 @@ ml
 docs
 sample-bills
 Dockerfile
-*.md
+/*.md

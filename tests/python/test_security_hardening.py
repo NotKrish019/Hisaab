@@ -154,3 +154,13 @@ def test_pyproject_and_requirements_list_the_same_dependencies():
     lines = (root / "requirements.txt").read_text(encoding="utf-8").splitlines()
     pinned = [line.split("#")[0].strip() for line in lines if line.split("#")[0].strip()]
     assert declared == pinned
+
+
+def test_vercelignore_keeps_files_the_server_reads_at_runtime():
+    """The parser loads its rules from knowledge/*.md; ignoring *.md everywhere broke it on Vercel."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    patterns = (root / ".vercelignore").read_text(encoding="utf-8").split()
+    assert "*.md" not in patterns and "knowledge" not in patterns
+    assert list((root / "knowledge").rglob("*.md"))
