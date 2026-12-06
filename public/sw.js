@@ -1,5 +1,5 @@
 // Network-first service worker: always fresh when online, still opens offline.
-const CACHE = 'hisaab-v30';
+const CACHE = 'hisaab-v31';
 const SHELL = [
   '/', '/index.html', '/login', '/styles.css', '/icon.svg', '/manifest.webmanifest',
   '/js/app.js', '/js/api.js', '/js/assistant.js', '/js/audit.js', '/js/config.js', '/js/csvExport.js', '/js/i18n.js', '/js/layoutLearning.js', '/js/intent.js', '/js/recorder.js', '/js/speech.js', '/js/checks.js', '/js/camera.js', '/js/cloud.js', '/js/contacts.js', '/js/firebase.js', '/js/dom.js', '/js/format.js', '/js/image.js', '/js/itemMemory.js',

@@ -60,7 +60,7 @@ export function renderLogin(view) {
         { class: 'panel stack login-card' },
         googleButton,
         status,
-        el('p', { class: 'muted small' }, 'Use the Google account on this phone, the same one as for Gmail or the Play Store.'),
+        el('p', { class: 'muted small' }, 'Use the Google account on this phone, the same one you use for Gmail.'),
       ),
       el('p', { class: 'muted small login-privacy' }, 'Only you can see your bills and payments. They are kept in your account, so a new phone has them too.'),
     ),

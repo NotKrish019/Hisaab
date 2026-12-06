@@ -2,6 +2,8 @@
 
 **Track: MSME Growth & Productivity (with Financial Inclusion)**
 
+**Live app: <https://hisaab-theta-rouge.vercel.app>** (sign in with Google; the first load after a quiet spell takes a few seconds while the server wakes up)
+
 Every evening, millions of small shopkeepers in India copy supplier bills by hand into a ledger (*bahi-khata*).
 They do it to answer three questions:
 
