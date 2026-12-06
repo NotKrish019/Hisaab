@@ -175,8 +175,8 @@ def _price_details(cells: dict[str, list[str]], qty, rate, amount) -> dict:
     factor = (1 - disc / 100) * (1 - scheme / 100)
     # Either the discount turns the MRP into the rate (Marg: 499 less 45% = 274.45), or it
     # comes off the rate in the amount (Tally: 2 × 139.84 less 2% = 274.09).
-    off_mrp = bool(mrp and rate) and abs(mrp * factor - rate) <= max(0.06, 0.01 * rate)
-    off_rate = bool(qty and rate and amount) and abs(qty * rate * factor - amount) <= max(1.0, 0.005 * amount)
+    off_mrp = bool(mrp and rate and abs(mrp * factor - rate) <= max(0.06, 0.01 * rate))
+    off_rate = bool(qty and rate and amount and abs(qty * rate * factor - amount) <= max(1.0, 0.005 * amount))
     if off_mrp or off_rate:
         details["discountPct"] = round((1 - factor) * 100, 2)
     return details

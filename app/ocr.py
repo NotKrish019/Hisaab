@@ -4,11 +4,11 @@ open source (Apache-2.0), fully on our own server, no external AI API."""
 from __future__ import annotations
 
 import os
-from typing import Protocol
+from typing import Any, Protocol, cast
 
 import numpy as np
 
-from app.layout import OcrLine
+from app.layout import OcrLine, Point
 
 
 class OcrEngine(Protocol):
@@ -40,10 +40,14 @@ class RapidOcrEngine:
 
     def __call__(self, image: np.ndarray) -> list[OcrLine]:
         # Explicit flags: RapidOCR remembers the last call's, so a detect() would leak into this one.
-        result = self._engine(image, use_det=True, use_cls=False, use_rec=True)
+        result: Any = self._engine(image, use_det=True, use_cls=False, use_rec=True)  # RapidOCR returns a union
         if result.boxes is None or result.txts is None:
             return []
         return [
-            OcrLine(text=str(text), score=float(score), quad=tuple((float(x), float(y)) for x, y in box))
+            OcrLine(
+                text=str(text),
+                score=float(score),
+                quad=cast("tuple[Point, Point, Point, Point]", tuple((float(x), float(y)) for x, y in box)),
+            )
             for box, text, score in zip(result.boxes, result.txts, result.scores, strict=False)
         ]

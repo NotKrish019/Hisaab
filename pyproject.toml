@@ -41,3 +41,8 @@ max-complexity = 10
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
 "ml/synth/generate_bills.py" = ["S311", "S603"]  # synthetic data, not security-sensitive
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+files = ["app"]

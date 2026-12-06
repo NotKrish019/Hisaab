@@ -185,7 +185,7 @@ def decode_audio(data: bytes) -> np.ndarray:
 
 
 class SpeechModel(Protocol):
-    def transcribe(self, audio: np.ndarray, prompt: str) -> tuple[str, str]: ...
+    def transcribe(self, audio: np.ndarray, prompt: str, hotwords: str = "") -> tuple[str, str]: ...
 
 
 class WhisperSpeechModel:

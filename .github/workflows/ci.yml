@@ -39,6 +39,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: ruff format --check .
+      - run: mypy
       - run: pytest -q -m "not slow" --cov=app --cov-fail-under=85
 
   e2e:

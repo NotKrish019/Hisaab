@@ -29,7 +29,7 @@ def _header_kinds(header: Row, overrides: dict[str, str] | None = None) -> list[
 
 
 def _core_columns(row: Row) -> set[str]:
-    return {classify_header(box.text) for box in row.boxes} & CORE_COLUMNS
+    return {kind for box in row.boxes if (kind := classify_header(box.text))} & CORE_COLUMNS
 
 
 def join_split_header(rows: list[Row]) -> list[Row]:
@@ -149,8 +149,9 @@ def complete_header(header: Row, body: list[Row]) -> tuple[Row, list[Row]]:
         first = body[0]
         gap = min(b.y0 for b in first.boxes) - max(b.y1 for b in boxes)
         overlaps = [_best_overlap(b, boxes) for b in first.boxes]
-        if gap < 1.2 * height and len(first.boxes) <= len(boxes) and all(i is not None for i in overlaps):
-            for box, target in zip(first.boxes, overlaps, strict=True):
+        targets = [i for i in overlaps if i is not None]
+        if gap < 1.2 * height and len(first.boxes) <= len(boxes) and len(targets) == len(overlaps):
+            for box, target in zip(first.boxes, targets, strict=True):
                 boxes[target] = join_boxes([boxes[target], box])
             body = body[1:]
     known = {classify_column(b.text) for b in boxes}

@@ -35,8 +35,8 @@ def line_adds_up(item: dict) -> bool:
     gross = item["qty"] * item["rate"]
     if _close(gross, item["amount"]):
         return True
-    discount = item.get("discountPct")
-    return bool(discount) and _close(gross * (1 - discount / 100), item["amount"])
+    discount = item.get("discountPct") or 0
+    return discount != 0 and _close(gross * (1 - discount / 100), item["amount"])
 
 
 def _missing_field_notes(bill: ParsedBill) -> list[str]:

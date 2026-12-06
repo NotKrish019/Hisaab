@@ -124,11 +124,12 @@ def totals_pairs(rows: list[Row]) -> list[tuple[str, float]]:
             for box in row.boxes
             if is_number_text(box.text) and box.x0 > label_right and id(box) not in skip
         ]
-        inline = [(box.text, _inline_amount(box.text)) for box in label_boxes if _inline_amount(box.text) is not None]
+        inline = [(box.text, amount) for box in label_boxes if (amount := _inline_amount(box.text)) is not None]
         if len(labels) == len(amounts):
             ordered = zip(sorted(labels, key=lambda b: b.cy), sorted(amounts, key=lambda b: b.cy), strict=False)
+            paired = [(label.text, numbers_in(amount.text)[0]) for label, amount in ordered]
             return sorted(
-                [(label.text, numbers_in(amount.text)[0]) for label, amount in ordered] + inline,
+                paired + inline,
                 key=lambda pair: _label_order(rows, pair[0]),
             )
     pairs = []
@@ -249,8 +250,12 @@ def parse_account(rows: list[Row], bill: ParsedBill) -> None:
                 bill.previousBalance = _labelled_amount(row.boxes, index, PREVIOUS)
             if bill.outstanding is None and _OUTSTANDING.search(box.text):
                 bill.outstanding = _labelled_amount(row.boxes, index, _OUTSTANDING)
-    figures = (bill.total, bill.previousBalance, bill.outstanding)
-    if None not in figures and not _near(bill.previousBalance + bill.total, bill.outstanding):
+    if (
+        bill.total is not None
+        and bill.previousBalance is not None
+        and bill.outstanding is not None
+        and not _near(bill.previousBalance + bill.total, bill.outstanding)
+    ):
         bill.notes.append("The supplier's previous balance plus this bill does not equal the outstanding they printed.")
 
 
