@@ -1,0 +1,12 @@
+# Runtime dependencies (pinned). All open source; no external AI API.
+fastapi==0.165.0
+uvicorn==0.55.0
+rapidocr==3.10.0          # PaddleOCR PP-OCRv6 models on ONNX Runtime (Apache-2.0)
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+numpy==2.5.5
+faster-whisper==1.2.1     # OpenAI Whisper (MIT) on CTranslate2, int8 on CPU
+av==15.1.0                # audio decoding; 16+ dropped an argument faster-whisper uses
+kokoro-onnx==0.6.1        # Kokoro-82M neural TTS (Apache-2.0) on ONNX Runtime
+google-auth==2.62.1       # verifies Firebase sign-in tokens (Google public keys; no secret needed)
+pyyaml==6.0.4             # reads the OKF knowledge bundle (knowledge/) the bill parser uses

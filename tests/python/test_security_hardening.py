@@ -132,3 +132,25 @@ def test_vercel_config_keeps_the_core_browser_protections():
     assert "unsafe-inline" not in csp and "unsafe-eval" not in csp
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["X-Frame-Options"] == "DENY"
+
+
+def test_hugging_face_space_requirements_match_the_server_requirements():
+    """The Space installs its own copy of requirements.txt; it must not drift from the real one."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    space = (root / "deploy" / "huggingface" / "requirements.txt").read_text(encoding="utf-8")
+    assert space == (root / "requirements.txt").read_text(encoding="utf-8")
+
+
+def test_space_launcher_refuses_unsafe_repository_names(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / "deploy" / "huggingface" / "space_app.py"
+    spec = importlib.util.spec_from_file_location("space_app", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "REPO", "someone/else; rm -rf /")
+    with pytest.raises(SystemExit):
+        module.fetch_source()
