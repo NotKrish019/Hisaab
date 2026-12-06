@@ -2,7 +2,7 @@
 name = "hisaab"
 version = "1.0.0"
 description = "Snap a supplier bill, track what you owe, catch overcharges. Self-hosted OCR, no external AI API."
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 # Vercel installs from here; keep in step with requirements.txt (a test checks this).
 dependencies = [
     "fastapi==0.165.0",
