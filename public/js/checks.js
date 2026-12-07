@@ -101,45 +101,42 @@ export function checkDuplicates(bill, existingBills) {
   return [];
 }
 
-/** Compares each item's rate with the last rate this supplier charged for it. */
-export function checkRateChanges(bill, existingBills) {
+/** The most recent rate this supplier charged for each item, on bills up to this one's date. */
+function lastRates(bill, existingBills) {
   const supplier = supplierKey(bill.supplierName);
   const earlierBills = existingBills
-    .filter(
-      (other) =>
-        other.id !== bill.id &&
-        supplierKey(other.supplierName) === supplier &&
-        other.billDate <= bill.billDate,
-    )
+    .filter((other) => other.id !== bill.id && supplierKey(other.supplierName) === supplier && other.billDate <= bill.billDate)
     .sort((a, b) => a.billDate.localeCompare(b.billDate));
-
   // Later bills overwrite earlier ones, leaving the most recent rate per item.
-  const lastRates = new Map();
+  const rates = new Map();
   for (const other of earlierBills) {
-    for (const item of other.items ?? []) {
-      if (isNumber(item.rate) && item.rate > 0) {
-        lastRates.set(itemKey(item.name), { rate: item.rate, unit: item.unit, billDate: other.billDate });
-      }
+    for (const item of (other.items ?? []).filter((line) => isNumber(line.rate) && line.rate > 0)) {
+      rates.set(itemKey(item.name), { rate: item.rate, unit: item.unit, billDate: other.billDate });
     }
   }
+  return rates;
+}
 
-  const issues = [];
-  for (const item of bill.items ?? []) {
-    const previous = lastRates.get(itemKey(item.name));
-    if (!previous || !isNumber(item.rate)) continue;
-    const unitsComparable = !previous.unit || !item.unit || itemKey(previous.unit) === itemKey(item.unit);
-    if (!unitsComparable) continue;
+const unitsComparable = (a, b) => !a.unit || !b.unit || itemKey(a.unit) === itemKey(b.unit);
 
-    const change = (item.rate - previous.rate) / previous.rate;
-    if (Math.abs(change) < RATE_CHANGE_THRESHOLD) continue;
-    const percent = `${change > 0 ? '+' : ''}${(change * 100).toFixed(1)}%`;
-    issues.push({
-      type: change > 0 ? 'rate_increase' : 'rate_decrease',
-      severity: change > 0 ? 'warning' : 'info',
-      message: `${item.name}: rate ${change > 0 ? 'went up' : 'came down'} from ${formatINR(previous.rate)} to ${formatINR(item.rate)} (${percent}) since the ${formatDate(previous.billDate)} bill.`,
-    });
-  }
-  return issues;
+/** The issue for one item whose rate moved by more than the threshold, or null. */
+function rateIssue(item, previous) {
+  if (!previous || !isNumber(item.rate) || !unitsComparable(previous, item)) return null;
+  const change = (item.rate - previous.rate) / previous.rate;
+  if (Math.abs(change) < RATE_CHANGE_THRESHOLD) return null;
+  const up = change > 0;
+  const percent = `${up ? '+' : ''}${(change * 100).toFixed(1)}%`;
+  return {
+    type: up ? 'rate_increase' : 'rate_decrease',
+    severity: up ? 'warning' : 'info',
+    message: `${item.name}: rate ${up ? 'went up' : 'came down'} from ${formatINR(previous.rate)} to ${formatINR(item.rate)} (${percent}) since the ${formatDate(previous.billDate)} bill.`,
+  };
+}
+
+/** Compares each item's rate with the last rate this supplier charged for it. */
+export function checkRateChanges(bill, existingBills) {
+  const rates = lastRates(bill, existingBills);
+  return (bill.items ?? []).map((item) => rateIssue(item, rates.get(itemKey(item.name)))).filter(Boolean);
 }
 
 /** Runs every check and returns issues ordered from most to least serious. */

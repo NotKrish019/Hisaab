@@ -176,7 +176,75 @@ function priceEntries(bills, since) {
 
 const sameUnit = (a, b) => !a.unit || !b.unit || a.unit === b.unit;
 
+/** Groups items into a Map of arrays by `keyOf`, keeping their order. */
+function groupBy(items, keyOf) {
+  const groups = new Map();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  return groups;
+}
+
+const percentOf = (part, whole) => Math.round((part / whole) * 1000) / 10;
+
+/** Rises: each item's latest rate against the previous different rate from the same supplier. */
+function findRises(histories) {
+  const rises = [];
+  for (const history of histories) {
+    const latest = history.at(-1);
+    const previous = history.findLast((e) => e.date < latest.date && e.rate !== latest.rate && sameUnit(e, latest));
+    if (!previous || (latest.rate - previous.rate) / previous.rate < PRICE_CHANGE) continue;
+    rises.push({
+      item: latest.item, supplier: latest.supplier, from: previous.rate, to: latest.rate,
+      since: previous.date, date: latest.date,
+      percent: percentOf(latest.rate - previous.rate, previous.rate),
+      extra: rupees(Math.round((latest.rate - previous.rate) * latest.qty * 100)),
+    });
+  }
+  return rises.sort((a, b) => b.extra - a.extra);
+}
+
+/** The cheapest other supplier's comparable offer for the same item, if any. */
+const bestOtherOffer = (offer, offers) =>
+  offers
+    .filter((other) => other.supplierKey !== offer.supplierKey && sameUnit(other, offer))
+    .reduce((best, other) => (!best || other.rate < best.rate ? other : best), null);
+
+/** Cheaper elsewhere: each supplier's latest rate for an item against the best other supplier's. */
+function findCheaper(histories, entries, monthStart) {
+  const latestByItem = groupBy(histories.map((history) => history.at(-1)), (latest) => latest.itemKey);
+  const cheaper = [];
+  for (const offers of latestByItem.values()) {
+    for (const offer of offers) {
+      const best = bestOtherOffer(offer, offers);
+      if (!best || (offer.rate - best.rate) / offer.rate < PRICE_CHANGE) continue;
+      const qty = entries
+        .filter((e) => e.supplierKey === offer.supplierKey && e.itemKey === offer.itemKey && e.date >= monthStart)
+        .reduce((sum, e) => sum + e.qty, 0);
+      cheaper.push({
+        item: offer.item, supplier: offer.supplier, rate: offer.rate,
+        cheaperSupplier: best.supplier, cheaperRate: best.rate,
+        saving: rupees(Math.round((offer.rate - best.rate) * qty * 100)), qty,
+      });
+    }
+  }
+  return cheaper.sort((a, b) => b.saving - a.saving);
+}
+
+/** Margins: only where MRP and net rate are both GST-inclusive, so they compare fairly. */
+const findMargins = (histories) =>
+  histories
+    .map((history) => history.at(-1))
+    .filter((e) => e.mrp > 0 && e.taxIncluded)
+    .map((e) => ({ item: e.item, supplier: e.supplier, mrp: e.mrp, rate: e.rate, percent: percentOf(e.mrp - e.rate, e.mrp) }))
+    .sort((a, b) => b.percent - a.percent);
+
+/** The audit page asks for the same answer several times per render; keep the last one. */
 let watchCache = null;
+const cacheHit = (bills, today, days) =>
+  watchCache?.bills === bills && watchCache.billsLen === bills.length && watchCache.today === today && watchCache.days === days;
 
 /**
  * Rate rises, cheaper suppliers and margins, from bills in the last `days` days.
@@ -185,72 +253,13 @@ let watchCache = null;
  * @param {{ today?: string, days?: number }} [options]
  */
 export function priceWatch(bills, { today, days = WINDOW_DAYS } = {}) {
-  if (
-    watchCache &&
-    watchCache.bills === bills &&
-    watchCache.billsLen === bills.length &&
-    watchCache.today === today &&
-    watchCache.days === days
-  ) {
-    return watchCache.result;
-  }
+  if (cacheHit(bills, today, days)) return watchCache.result;
   const entries = priceEntries(bills, addDays(today, -days));
-  const bySupplierItem = new Map();
-  for (const entry of entries) {
-    const key = `${entry.supplierKey}|${entry.itemKey}`;
-    bySupplierItem.set(key, [...(bySupplierItem.get(key) ?? []), entry]);
-  }
-
-  // Rises: the latest rate against the previous different rate from the same supplier.
-  const rises = [];
-  for (const history of bySupplierItem.values()) {
-    const latest = history.at(-1);
-    const previous = [...history].reverse().find((e) => e.date < latest.date && e.rate !== latest.rate && sameUnit(e, latest));
-    if (!previous || (latest.rate - previous.rate) / previous.rate < PRICE_CHANGE) continue;
-    rises.push({
-      item: latest.item, supplier: latest.supplier, from: previous.rate, to: latest.rate,
-      since: previous.date, date: latest.date,
-      percent: Math.round(((latest.rate - previous.rate) / previous.rate) * 1000) / 10,
-      extra: rupees(Math.round((latest.rate - previous.rate) * latest.qty * 100)),
-    });
-  }
-
-  // Cheaper elsewhere: each supplier's latest rate for an item against the best other supplier's.
-  const latestByItem = new Map();
-  for (const history of bySupplierItem.values()) {
-    const latest = history.at(-1);
-    latestByItem.set(latest.itemKey, [...(latestByItem.get(latest.itemKey) ?? []), latest]);
-  }
-  const monthStart = addDays(today, -MONTH_DAYS);
-  const cheaper = [];
-  for (const offers of latestByItem.values()) {
-    for (const offer of offers) {
-      const best = offers
-        .filter((other) => other.supplierKey !== offer.supplierKey && sameUnit(other, offer))
-        .sort((a, b) => a.rate - b.rate)[0];
-      if (!best || (offer.rate - best.rate) / offer.rate < PRICE_CHANGE) continue;
-      const boughtThisMonth = entries
-        .filter((e) => e.supplierKey === offer.supplierKey && e.itemKey === offer.itemKey && e.date >= monthStart)
-        .reduce((sum, e) => sum + e.qty, 0);
-      cheaper.push({
-        item: offer.item, supplier: offer.supplier, rate: offer.rate,
-        cheaperSupplier: best.supplier, cheaperRate: best.rate,
-        saving: rupees(Math.round((offer.rate - best.rate) * boughtThisMonth * 100)), qty: boughtThisMonth,
-      });
-    }
-  }
-
-  // Margins: only where MRP and net rate are both GST-inclusive, so they compare fairly.
-  const margins = [...bySupplierItem.values()]
-    .map((history) => history.at(-1))
-    .filter((e) => e.mrp && e.taxIncluded && e.mrp > 0)
-    .map((e) => ({ item: e.item, supplier: e.supplier, mrp: e.mrp, rate: e.rate, percent: Math.round(((e.mrp - e.rate) / e.mrp) * 1000) / 10 }))
-    .sort((a, b) => b.percent - a.percent);
-
+  const histories = [...groupBy(entries, (entry) => `${entry.supplierKey}|${entry.itemKey}`).values()];
   const result = {
-    rises: rises.sort((a, b) => b.extra - a.extra),
-    cheaper: cheaper.sort((a, b) => b.saving - a.saving),
-    margins,
+    rises: findRises(histories),
+    cheaper: findCheaper(histories, entries, addDays(today, -MONTH_DAYS)),
+    margins: findMargins(histories),
   };
   watchCache = { bills, billsLen: bills.length, today, days, result };
   return result;
