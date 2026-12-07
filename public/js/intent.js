@@ -26,54 +26,50 @@ const VIRAMA = '्';
 const NASAL = { 'ं': 'n', 'ँ': 'n', 'ः': 'h' };
 
 /**
+ * Reads the consonant at `i` with what follows it (nukta, matra, virama or the inherent "a").
+ * Returns its Latin text, the index of the last character used, and whether it ends on a vowel.
+ */
+function readConsonant(chars, i, afterVowel) {
+  let sound = CONSONANTS[chars[i]];
+  let end = i;
+  if (chars[end + 1] === NUKTA) {
+    sound = NUKTA_FORMS[chars[i]] ?? sound;
+    end += 1;
+  }
+  const next = chars[end + 1];
+  if (MATRAS[next]) return { text: sound + MATRAS[next], end: end + 1, vowel: true };
+  if (next === VIRAMA) return { text: sound, end: end + 1, vowel: false };
+  if (!next || !(CONSONANTS[next] || NASAL[next])) return { text: sound, end, vowel: false };
+  // Schwa deletion: vowel + consonant + consonant-with-vowel drops the "a" in between.
+  const schwaDeleted = afterVowel && CONSONANTS[next] && Boolean(MATRAS[chars[end + 2]]);
+  return schwaDeleted ? { text: sound, end, vowel: false } : { text: `${sound}a`, end, vowel: true };
+}
+
+/** Any other character: a vowel, a nasal mark, a Devanagari digit, or Latin text kept as is. */
+function readOther(char, afterVowel) {
+  if (VOWELS[char]) return { text: VOWELS[char], vowel: true };
+  if (NASAL[char]) return { text: NASAL[char], vowel: afterVowel };
+  if (char >= '०' && char <= '९') return { text: String(char.charCodeAt(0) - '०'.charCodeAt(0)), vowel: afterVowel };
+  if (char === NUKTA) return { text: '', vowel: afterVowel };
+  return { text: char, vowel: false };
+}
+
+/**
  * Rough phonetic transliteration of Devanagari into Latin letters, with
  * Hindi schwa deletion: the silent "a" is dropped at the end of a word and
  * between a vowel and a consonant-plus-vowel ("कितना" -> "kitna", not "kitana").
+ * @param {unknown} text
+ * @returns {string}
  */
 export function transliterate(text) {
   const chars = [...String(text)];
   let out = '';
   let afterVowel = false;
   for (let i = 0; i < chars.length; i += 1) {
-    const char = chars[i];
-    if (CONSONANTS[char]) {
-      let next = chars[i + 1];
-      let sound = CONSONANTS[char];
-      if (next === NUKTA) {
-        sound = NUKTA_FORMS[char] ?? sound;
-        i += 1;
-        next = chars[i + 1];
-      }
-      out += sound;
-      if (MATRAS[next]) {
-        out += MATRAS[next];
-        i += 1;
-        afterVowel = true;
-      } else if (next === VIRAMA) {
-        i += 1;
-        afterVowel = false;
-      } else if (next && (CONSONANTS[next] || NASAL[next])) {
-        const nextHasVowel = Boolean(MATRAS[chars[i + 2]]);
-        if (afterVowel && CONSONANTS[next] && nextHasVowel) {
-          afterVowel = false; // schwa deleted
-        } else {
-          out += 'a';
-          afterVowel = true;
-        }
-      } else {
-        afterVowel = false;
-      }
-    } else if (VOWELS[char]) {
-      out += VOWELS[char];
-      afterVowel = true;
-    } else if (NASAL[char]) {
-      out += NASAL[char];
-    } else if (char >= '०' && char <= '९') {
-      out += String(char.charCodeAt(0) - '०'.charCodeAt(0));
-    } else if (char !== NUKTA) {
-      out += char;
-      afterVowel = false;
-    }
+    const read = CONSONANTS[chars[i]] ? readConsonant(chars, i, afterVowel) : { ...readOther(chars[i], afterVowel), end: i };
+    out += read.text;
+    afterVowel = read.vowel;
+    i = read.end;
   }
   return out;
 }
@@ -171,22 +167,26 @@ const FRACTION_KEYS = byKey(FRACTIONS);
 const MODIFIER_KEYS = byKey(MODIFIERS);
 const MULTIPLIER_KEYS = byKey(MULTIPLIERS);
 
+const SUFFIX_SCALE = { k: 1000, l: 100_000 };
+/** Word tables tried in order, with the kind of part each produces. */
+const WORD_TABLES = [
+  [MULTIPLIER_KEYS, 'multiplier'],
+  [FRACTION_KEYS, 'number'],
+  [MODIFIER_KEYS, 'modifier'],
+  [UNIT_KEYS, 'number'],
+];
+
+/** What one token contributes to an amount: a number, multiplier, modifier, half, or null. */
 function classify(token, next) {
   const digits = token.match(/^(\d+(?:\.\d+)?)(k|l)?$/);
-  if (digits) {
-    const value = Number(digits[1]) * (digits[2] === 'k' ? 1000 : digits[2] === 'l' ? 100_000 : 1);
-    return { kind: 'number', value };
-  }
-  const key = phoneticKey(token);
+  if (digits) return { kind: 'number', value: Number(digits[1]) * (SUFFIX_SCALE[digits[2]] ?? 1) };
   const nextKey = next ? phoneticKey(next) : '';
   const amountFollows = Boolean(MULTIPLIER_KEYS[nextKey] || CURRENCY.has(next) || UNIT_KEYS[nextKey]);
   if (AMBIGUOUS.has(token) && !amountFollows) return null;
-  if (MULTIPLIER_KEYS[key] !== undefined) return { kind: 'multiplier', value: MULTIPLIER_KEYS[key] };
-  if (FRACTION_KEYS[key] !== undefined) return { kind: 'number', value: FRACTION_KEYS[key] };
-  if (MODIFIER_KEYS[key] !== undefined) return { kind: 'modifier', value: MODIFIER_KEYS[key] };
-  if (UNIT_KEYS[key] !== undefined) return { kind: 'number', value: UNIT_KEYS[key] };
-  if (token === 'half' || token === 'aadha') return { kind: 'half' };
-  return null;
+  const key = phoneticKey(token);
+  const match = WORD_TABLES.find(([table]) => table[key] !== undefined);
+  if (match) return { kind: match[1], value: match[0][key] };
+  return token === 'half' || token === 'aadha' ? { kind: 'half' } : null;
 }
 
 /** Evaluates one run of number words: "sava do hazaar" -> 2250, "twelve thousand five hundred" -> 12500. */
@@ -437,49 +437,45 @@ export function parseNewSupplier(text) {
   });
   const tokens = source.map((t) => t.part);
   const keys = tokens.map(phoneticKey);
-  const hasAnyNoun = tokens.some(isAnyNoun);
-  const hasVerb = keys.some((key) => VERB_KEYS.has(key));
-  const hasStrongVerb = keys.some((key) => STRONG_VERB_KEYS.has(key));
-
-  // Accept explicit verb + supplier/trader noun, OR a standalone strong add verb ("Add Priye Darshan")
-  // as long as the sentence does not look like a bill/payment/amount entry.
-  const normal = normalizeText(withoutPhone);
-  const explicitSupplierCommand = hasVerb && hasAnyNoun;
-  const implicitAddCommand =
-    hasStrongVerb &&
-    !NON_SUPPLIER_OBJECTS.test(normal) &&
-    !PAY_WORDS.test(normal) &&
-    parseAmount(withoutPhone) === null;
-  if (!explicitSupplierCommand && !implicitAddCommand) return null;
-
-  let picked = [];
-  const marker = keys.findIndex((key) => NAME_KEYS.has(key));
-  if (marker >= 0) {
-    // "X ke naam se" / "X naam ka" -> before it; "naam X" / "name is X" -> after it.
-    picked = nameRun(tokens, marker - 1, -1);
-    if (!picked.length) picked = nameRun(tokens, marker + 1, 1);
-  }
-  const called = tokens.findIndex((token) => token === 'named' || token === 'called');
-  if (!picked.length && called >= 0) picked = nameRun(tokens, called + 1, 1);
-  if (!picked.length) {
-    // Prefer core supplier nouns ("supplier", "party"), then singular "trader" role noun.
-    const coreNoun = tokens.findIndex(isCoreNoun);
-    const traderRole = tokens.findIndex((t) => phoneticKey(t) === phoneticKey('trader') || t === 'tredar');
-    const noun = coreNoun >= 0 ? coreNoun : traderRole;
-    if (noun >= 0) {
-      picked = nameRun(tokens, noun + 1, 1);
-      if (!picked.length) picked = nameRun(tokens, noun - 1, -1);
-    }
-  }
-  if (!picked.length) {
-    const verb = keys.findIndex((key) => STRONG_VERB_KEYS.has(key));
-    if (verb >= 0) {
-      picked = nameRun(tokens, verb + 1, 1);
-      if (!picked.length) picked = nameRun(tokens, verb - 1, -1);
-    }
-  }
+  if (!isAddSupplierCommand(tokens, keys, withoutPhone)) return null;
+  const picked = pickNameTokens(tokens, keys);
   const name = picked.slice(0, 6).map((i) => displayWord(tokens[i], source[i].devanagari)).join(' ');
   return { name, phone };
+}
+
+/**
+ * An explicit verb + supplier/trader noun, OR a standalone strong add verb ("Add Priye Darshan")
+ * as long as the sentence does not look like a bill, payment or amount entry.
+ */
+function isAddSupplierCommand(tokens, keys, text) {
+  if (keys.some((key) => VERB_KEYS.has(key)) && tokens.some(isAnyNoun)) return true;
+  if (!keys.some((key) => STRONG_VERB_KEYS.has(key))) return false;
+  const normal = normalizeText(text);
+  return !NON_SUPPLIER_OBJECTS.test(normal) && !PAY_WORDS.test(normal) && parseAmount(text) === null;
+}
+
+/**
+ * Finds the name next to the first anchor that has one, trying in order:
+ * "X ke naam se" / "naam X" (before, then after), "named X" (after),
+ * the supplier noun, then the add verb (after, then before).
+ */
+function pickNameTokens(tokens, keys) {
+  const coreNoun = tokens.findIndex(isCoreNoun);
+  const traderRole = tokens.findIndex((t) => phoneticKey(t) === phoneticKey('trader') || t === 'tredar');
+  const anchors = [
+    [keys.findIndex((key) => NAME_KEYS.has(key)), [-1, 1]],
+    [tokens.findIndex((token) => token === 'named' || token === 'called'), [1]],
+    [coreNoun >= 0 ? coreNoun : traderRole, [1, -1]],
+    [keys.findIndex((key) => STRONG_VERB_KEYS.has(key)), [1, -1]],
+  ];
+  for (const [anchor, steps] of anchors) {
+    if (anchor < 0) continue;
+    for (const step of steps) {
+      const run = nameRun(tokens, anchor + step, step);
+      if (run.length) return run;
+    }
+  }
+  return [];
 }
 
 /* ---------- Intent ---------- */
