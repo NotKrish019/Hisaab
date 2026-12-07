@@ -137,3 +137,16 @@ describe('supplierKey with Indian scripts', () => {
     assert.equal(supplierKey('बालाजी होज़री'), 'बालाजी होज़री');
   });
 });
+
+describe('home week summary', () => {
+  it('totals what is owed and the bills of the last seven days', async () => {
+    const { weekSummary } = await import('../../public/js/views/home.js');
+    const bills = [
+      { billDate: '2026-12-07', total: 1000 },
+      { billDate: '2026-12-01', total: 500 },
+      { billDate: '2026-11-30', total: 9999 },
+    ];
+    const ledgers = [{ balanceDue: 1200 }, { balanceDue: 0 }, { balanceDue: 300 }];
+    assert.deepEqual(weekSummary(bills, ledgers, '2026-12-07'), { totalDue: 1500, withDues: 2, billsThisWeek: 2, spentThisWeek: 1500 });
+  });
+});
