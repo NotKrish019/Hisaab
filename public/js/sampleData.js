@@ -10,6 +10,9 @@ import { addDays } from './format.js';
 
 const RADHA_GSTIN = '07AAKFR4821C1ZE'; // made up, checksum-valid
 
+/** A deep copy of a plain sample record, so the app can never change the constants. */
+const copy = (record) => JSON.parse(JSON.stringify(record));
+
 /** Sample bills; `offset` is the bill date in days from today. */
 const SAMPLE_BILLS = Object.freeze([
   {
@@ -111,10 +114,10 @@ export function buildSampleData(today) {
   const dated = (field) => ({ offset, ...record }) => {
     const date = addDays(today, offset);
     counter += 1;
-    return { ...structuredClone(record), [field]: date, id: `sample-${counter}`, createdAt: `${date}T10:00:0${counter % 10}Z` };
+    return { ...copy(record), [field]: date, id: `sample-${counter}`, createdAt: `${date}T10:00:0${counter % 10}Z` };
   };
   const bills = SAMPLE_BILLS.map(dated('billDate'));
   const payments = SAMPLE_PAYMENTS.map(dated('date'));
-  const suppliers = SAMPLE_SUPPLIERS.map((supplier) => structuredClone(supplier));
+  const suppliers = SAMPLE_SUPPLIERS.map(copy);
   return { bills, payments, suppliers };
 }

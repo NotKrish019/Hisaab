@@ -194,7 +194,7 @@ function findRises(histories) {
   const rises = [];
   for (const history of histories) {
     const latest = history.at(-1);
-    const previous = history.findLast((e) => e.date < latest.date && e.rate !== latest.rate && sameUnit(e, latest));
+    const previous = [...history].reverse().find((e) => e.date < latest.date && e.rate !== latest.rate && sameUnit(e, latest));
     if (!previous || (latest.rate - previous.rate) / previous.rate < PRICE_CHANGE) continue;
     rises.push({
       item: latest.item, supplier: latest.supplier, from: previous.rate, to: latest.rate,
