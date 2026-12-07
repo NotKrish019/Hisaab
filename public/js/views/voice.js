@@ -15,7 +15,8 @@ import { buildLedgers } from '../ledger.js';
 import { Recorder, voiceSupported } from '../recorder.js';
 import { stopSpeech } from '../speech.js';
 import { getData } from '../store.js';
-import { draftFrom, renderChatMessage, sameMeaning } from './voiceCards.js';
+import { draftFrom, sameMeaning } from '../messages.js';
+import { renderChatMessage } from './voiceCards.js';
 
 const LIVE_CAPTION_MS = 2200;
 const MAX_MESSAGES = 8;

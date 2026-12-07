@@ -11,6 +11,7 @@ import { UPI_APP_NAMES, formatMobile, normalizeUpiId, parseUpiQr, upiPayUrl } fr
 import { el, field, svgIcon } from '../dom.js';
 import { formatDate, formatINR, todayISO } from '../format.js';
 import { t } from '../i18n.js';
+import { paymentOutcome } from '../messages.js';
 import { allocatePayment, amountToClear, buildLedgers, supplierKey } from '../ledger.js';
 import {
   addPayment, clearPendingUpi, findSupplier, getData, getPendingUpi, saveSupplier, setPendingUpi,
@@ -103,13 +104,6 @@ function splitRows(ledger, amount, onPickBill) {
 function paidWith(payment) {
   if (payment.mode !== 'upi') return MODE_OPTIONS[payment.mode].label;
   return payment.upiApp && payment.upiApp !== 'any' ? `UPI · ${UPI_APP_NAMES[payment.upiApp]}` : 'UPI';
-}
-
-/** What the payment did to the account: bills cleared, what is still due, or the advance kept. */
-export function paymentOutcome(plan) {
-  if (plan.dueAfter <= 0) return `All bills cleared${plan.advance > 0 ? `, ${formatINR(plan.advance)} kept as advance` : ''}.`;
-  const cleared = plan.clearedCount ? `${plan.clearedCount} bill${plan.clearedCount === 1 ? '' : 's'} cleared. ` : '';
-  return `${cleared}${formatINR(plan.dueAfter)} still due.`;
 }
 
 function receipt(payment, plan) {

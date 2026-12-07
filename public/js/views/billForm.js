@@ -1,10 +1,11 @@
 import { runChecks } from '../checks.js';
 import { formatMobile, normalizeUpiId } from '../contacts.js';
 import { debounce, el, field, uid } from '../dom.js';
-import { formatINR, todayISO } from '../format.js';
+import { todayISO } from '../format.js';
 import { describeChanges, learnFormat, learnLayout } from '../layoutLearning.js';
 import { addBill, findBill, findSupplier, getData, saveSupplier, supplierPhone, updateBill } from '../store.js';
 import { t } from '../i18n.js';
+import { itemsTotalText } from '../messages.js';
 import { buildLedgers, supplierKey } from '../ledger.js';
 import { phoneField } from './components.js';
 import { normalizeBill, validateBill } from '../validate.js';
@@ -250,12 +251,6 @@ function readBill(fields, items, bill) {
     confidence: bill.confidence,
     notes: value('notes'),
   });
-}
-
-/** "Items add up to ₹…" under the item rows, or nothing when no line has an amount. */
-export function itemsTotalText(items) {
-  const priced = items.filter((item) => item.amount !== null);
-  return priced.length ? `Items add up to ${formatINR(priced.reduce((sum, item) => sum + item.amount, 0))}` : '';
 }
 
 /**

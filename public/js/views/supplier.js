@@ -6,6 +6,7 @@ import { initials, morphName, noteColour, stagger } from '../motion.js';
 import { formatMobile, whatsappUrl } from '../contacts.js';
 import { deleteBill, deletePayment, getData, removeSupplierPhone, saveSupplier } from '../store.js';
 import { t } from '../i18n.js';
+import { supplierFacts } from '../messages.js';
 import { MODE_LABELS } from '../validate.js';
 import { issueList } from './billForm.js';
 import { cheque, phoneField, rupeeNote, stamp, whatsappLink } from './components.js';
@@ -249,17 +250,6 @@ function contactPanel(ledger, ctx, { editing = false } = {}) {
     ...(ledger.phone && !editing ? linkedContact(ledger, ctx, heading, redraw) : contactForm(ledger, ctx, heading, { editing, redraw })),
   );
   return section;
-}
-
-/** Key facts about the account: advance, paid till, unpaid bills, last payment. */
-export function supplierFacts(ledger) {
-  const facts = [
-    ['Paid till', ledger.paidTill ? formatDate(ledger.paidTill) : 'Not yet'],
-    ['Unpaid bills', String(ledger.unpaidCount)],
-    ['Last payment', ledger.lastPaymentDate ? formatDate(ledger.lastPaymentDate) : '—'],
-  ];
-  if (ledger.advance > 0) facts.unshift(['Advance', formatINR(ledger.advance)]);
-  return facts;
 }
 
 function supplierHeader(ledger, ledgers) {

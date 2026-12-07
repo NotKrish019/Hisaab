@@ -140,7 +140,7 @@ describe('supplierKey with Indian scripts', () => {
 
 describe('home week summary', () => {
   it('totals what is owed and the bills of the last seven days', async () => {
-    const { weekSummary } = await import('../../public/js/views/home.js');
+    const { weekSummary } = await import('../../public/js/messages.js');
     const bills = [
       { billDate: '2026-12-07', total: 1000 },
       { billDate: '2026-12-01', total: 500 },
@@ -153,7 +153,7 @@ describe('home week summary', () => {
 
 describe('supplier facts', () => {
   it('lists the advance first only when there is one', async () => {
-    const { supplierFacts } = await import('../../public/js/views/supplier.js');
+    const { supplierFacts } = await import('../../public/js/messages.js');
     const base = { paidTill: null, unpaidCount: 2, lastPaymentDate: null, advance: 0 };
     assert.deepEqual(supplierFacts(base).map(([label]) => label), ['Paid till', 'Unpaid bills', 'Last payment']);
     assert.deepEqual(supplierFacts(base).map(([, value]) => value), ['Not yet', '2', '—']);

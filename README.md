@@ -491,10 +491,11 @@ Smaller photos were tried and rejected: at 1,600 px or less, results changed on 
 ## Testing
 
 ```bash
-python -m pytest --cov            # 381 tests, 94% line coverage of app/ (CI fails below 85%)
-npm install && npm run coverage   # 258 unit tests, ~89% line coverage (CI fails below 80%): ledger, checks, audit, layout learning, export, storage, sync, voice, i18n, config, PWA cache
+python -m pytest --cov            # 381 tests, 95% line coverage of app/ (CI fails below 85%)
+npm install && npm run coverage   # 266 unit tests, ~89% line coverage (CI fails below 80%): ledger, checks, audit, layout learning, export, storage, sync, voice, i18n, config, PWA cache
 npm run test:e2e                  # headless Chromium E2E + Axe audit (WCAG 2.2 AA + best practice) across all screens, incl. sign-in + keyboard-only navigation
-ruff check . && mypy && npx eslint .   # lint, type check (mypy) and complexity limits: all clean
+ruff check . && mypy                # Python: lint, docstrings, annotations, complexity ≤ 10, mypy: all clean
+npx eslint . && npm run typecheck  # JavaScript: lint, complexity ≤ 12, functions ≤ 60 lines, tsc --checkJs: all clean
 ```
 
 What is covered:
@@ -521,6 +522,7 @@ public/              Mobile-first PWA (vanilla JS, no framework, no build step)
   js/layoutLearning.js  Learns each supplier's bill layout from corrections
   js/intent.js       Hindi/Hinglish/English command understanding
   js/assistant.js    Answers and payment previews in the language asked
+  js/messages.js     Sentences and summaries the screens show (pure, unit-tested)
   js/camera.js       In-app camera (no hand-off to the camera app on low-memory phones)
   js/contacts.js     Contact picker, WhatsApp and UPI links
   js/i18n.js         Hindi/English UI toggle and persistent labels

@@ -1,6 +1,7 @@
 import { el } from '../dom.js';
-import { addDays, formatDate, formatINR, todayISO } from '../format.js';
+import { formatDate, formatINR, todayISO } from '../format.js';
 import { t } from '../i18n.js';
+import { weekSummary } from '../messages.js';
 import { buildLedgers } from '../ledger.js';
 import { initials, morphName, noteColour, stagger } from '../motion.js';
 import { buildSampleData } from '../sampleData.js';
@@ -90,18 +91,6 @@ function emptyState(loadSample) {
       el('button', { type: 'button', class: 'button ghost', onClick: loadSample }, t('homeTrySample')),
     ),
   );
-}
-
-/** The week at a glance: total owed, suppliers waiting, and bills added in the last 7 days. */
-export function weekSummary(bills, ledgers, today) {
-  const weekAgo = addDays(today, -6);
-  const thisWeek = bills.filter((bill) => bill.billDate >= weekAgo);
-  return {
-    totalDue: ledgers.reduce((sum, ledger) => sum + ledger.balanceDue, 0),
-    withDues: ledgers.filter((ledger) => ledger.balanceDue > 0).length,
-    billsThisWeek: thisWeek.length,
-    spentThisWeek: thisWeek.reduce((sum, bill) => sum + bill.total, 0),
-  };
 }
 
 /** The suppliers, most owed first, each opening their own page. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { draftFrom, sameMeaning, supplierHint, supplierSavedText } from '../../public/js/views/voiceCards.js';
+import { draftFrom, sameMeaning, supplierHint, supplierSavedText } from '../../public/js/messages.js';
 
 describe('voice confirmation cards', () => {
   it('turns an understood payment into an editable draft', () => {

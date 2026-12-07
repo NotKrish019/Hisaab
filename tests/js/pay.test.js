@@ -174,7 +174,7 @@ describe('UPI ID and pending UPI payment in storage', () => {
 
 describe('payment receipt outcome', () => {
   it('says which bills cleared, what is still due, or the advance kept', async () => {
-    const { paymentOutcome } = await import('../../public/js/views/payment.js');
+    const { paymentOutcome } = await import('../../public/js/messages.js');
     assert.equal(paymentOutcome({ dueAfter: 500, clearedCount: 0, advance: 0 }), '₹500 still due.');
     assert.equal(paymentOutcome({ dueAfter: 500, clearedCount: 1, advance: 0 }), '1 bill cleared. ₹500 still due.');
     assert.equal(paymentOutcome({ dueAfter: 500, clearedCount: 2, advance: 0 }), '2 bills cleared. ₹500 still due.');

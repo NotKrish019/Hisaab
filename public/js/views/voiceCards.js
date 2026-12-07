@@ -3,13 +3,12 @@
  * Every payment or new-supplier action waits for a single explicit tap before saving.
  */
 import { paymentSummary, previewPayment } from '../assistant.js';
-import { formatMobile } from '../contacts.js';
 import { el, field, svgIcon } from '../dom.js';
 import { formatINR, todayISO } from '../format.js';
-import { supplierKey } from '../ledger.js';
 import { prefetchSpeech, speak } from '../speech.js';
 import { addPayment, getData, saveSupplier, supplierPhone } from '../store.js';
 import { MODE_LABELS, PAYMENT_MODES, cleanAmount } from '../validate.js';
+import { supplierHint, supplierSavedText } from '../messages.js';
 import { phoneField, whatsappLink } from './components.js';
 
 const CHECK_LABELS = {
@@ -17,29 +16,6 @@ const CHECK_LABELS = {
   confirmed: '✓ Double-checked',
   corrected: 'Corrected after a closer listen',
 };
-
-export function draftFrom(understood) {
-  return {
-    supplierKey: understood.supplier ? supplierKey(understood.supplier.name) : '',
-    amount: understood.amount,
-    mode: understood.mode,
-    date: understood.date,
-  };
-}
-
-const PAYMENT_INTENTS = new Set(['record_payment', 'make_payment']);
-
-/** The parts of a reading that decide what happens: for payments, also how and when. */
-const meaningOf = (reading) => {
-  const core = [reading.intent, reading.supplier?.key, reading.amount, reading.newSupplier?.name ?? ''];
-  return PAYMENT_INTENTS.has(reading.intent) ? [...core, reading.mode, reading.date, reading.upiApp] : core;
-};
-
-/** True when two readings would produce the same payment or the same question. */
-export function sameMeaning(a, b) {
-  const [left, right] = [meaningOf(a), meaningOf(b)];
-  return left.length === right.length && left.every((part, i) => part === right[i]);
-}
 
 function checkBadge(message) {
   const state = message.checking ? 'checking' : message.checked;
@@ -176,31 +152,6 @@ function paymentCard(message, ctx, ledgers) {
 }
 
 /* ---------- New-supplier card ---------- */
-
-/** The hint under the new-supplier card. */
-export function supplierHint({ badNumber, similarName, hasPhone }, hi) {
-  if (badNumber) return hi ? '10 digit ka mobile number daaliye.' : 'Enter a 10-digit mobile number.';
-  if (similarName) {
-    return hi
-      ? `Kya yeh ${similarName} hi hai? Wo pehle se khate mein hai.`
-      : `Is this ${similarName}? That supplier is already in the khata.`;
-  }
-  if (hasPhone) {
-    return hi
-      ? 'Har payment ke baad WhatsApp seedha isi number ki chat kholega.'
-      : 'After each payment, WhatsApp opens this supplier’s chat directly.';
-  }
-  return hi ? 'Number daal denge to WhatsApp seedha unki chat kholega.' : 'Add a number so WhatsApp opens their chat directly.';
-}
-
-/** The reply once a supplier is added, suggesting what to say next. */
-export function supplierSavedText(record, hi) {
-  const number = record.phone ? ` (${formatMobile(record.phone)})` : '';
-  const short = record.name.split(' ')[0];
-  return hi
-    ? `${record.name}${number} khate mein jud gaya. Kya abhi koi payment ya bill likhna hai? Aise bhi bol sakte hain: "${short} ko 5000 diye".`
-    : `${record.name}${number} is in the khata. Record a payment or a bill now? You can also say "Paid 5000 to ${short}".`;
-}
 
 /** After a supplier is added: record a payment to them, or scan their bill. */
 function supplierFollowUp(message, ctx, remember) {
