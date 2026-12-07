@@ -28,6 +28,8 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 @dataclass(frozen=True)
 class SupplierProfile:
+    """What Hisaab knows about a supplier's bill: name, GSTIN and learned column layout."""
+
     name: str
     name_key: str
     gstin: str = ""

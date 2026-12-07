@@ -38,6 +38,7 @@ async def read_body(request: Request, limit: int, too_large_message: str = "The 
 
 
 async def read_json(request: Request, limit: int, too_large_message: str = "The upload is too large.") -> object:
+    """Reads a size-limited JSON body; raises UploadError (413 too large, 400 not JSON)."""
     body = await read_body(request, limit, too_large_message)
     try:
         return json.loads(body)

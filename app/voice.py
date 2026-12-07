@@ -66,6 +66,8 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 @dataclass(frozen=True)
 class VoiceRequest:
+    """A recording to transcribe, with supplier names as hints and the wanted quality."""
+
     audio: bytes
     mime_type: str
     hints: tuple[str, ...]
@@ -185,7 +187,10 @@ def decode_audio(data: bytes) -> np.ndarray:
 
 
 class SpeechModel(Protocol):
-    def transcribe(self, audio: np.ndarray, prompt: str, hotwords: str = "") -> tuple[str, str]: ...
+    """A loaded Whisper model."""
+
+    def transcribe(self, audio: np.ndarray, prompt: str, hotwords: str = "") -> tuple[str, str]:
+        """Returns the text and the detected language."""
 
 
 class WhisperSpeechModel:
@@ -228,6 +233,7 @@ class WhisperSpeechModel:
         return text.strip(), info.language
 
     def transcribe(self, audio: np.ndarray, prompt: str, hotwords: str = "") -> tuple[str, str]:
+        """Transcribes, retrying pinned to Hindi when a short Hinglish clip is misdetected."""
         with self._lock:
             text, language = self._run(audio, prompt, hotwords, language=None)
             # Short Hinglish clips can misdetect as Urdu/Marathi/Nepali; retry pinned to Hindi.
@@ -250,10 +256,12 @@ class VoiceTranscriber:
         self._decode = decoder
 
     def model_for(self, quality: str) -> SpeechModel:
+        """The model for "fast" or "accurate", or whichever one is loaded."""
         # Fall back to whichever model is loaded if the requested one is not.
         return self._models.get(quality) or next(iter(self._models.values()))
 
     def transcribe(self, request: VoiceRequest) -> dict:
+        """Decodes, checks length, and transcribes a recording; returns text and language."""
         audio = self._decode(request.audio)
         seconds = len(audio) / SAMPLE_RATE
         if seconds > MAX_AUDIO_SECONDS + 1:

@@ -25,6 +25,7 @@ class LazyModel:
         self._lock = threading.Lock()
 
     def load(self) -> Any:
+        """Returns the model, loading it on first use (thread-safe)."""
         with self._lock:
             if self._model is None:
                 self._model = self._factory()

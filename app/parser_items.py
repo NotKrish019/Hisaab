@@ -146,7 +146,7 @@ def _repair_qty(qty: float | None, rate: float | None, amount: float | None, tex
     return qty
 
 
-def _complete_line(qty: float | None, rate: float | None, amount: float | None):
+def _complete_line(qty: float | None, rate: float | None, amount: float | None) -> tuple[float | None, float | None]:
     """Fills a missing qty or rate from the other two (amount = qty × rate)."""
     if amount:
         if qty is None and rate:
@@ -157,7 +157,7 @@ def _complete_line(qty: float | None, rate: float | None, amount: float | None):
     return qty, rate
 
 
-def _price_details(cells: dict[str, list[str]], qty, rate, amount) -> dict:
+def _price_details(cells: dict[str, list[str]], qty: float | None, rate: float | None, amount: float | None) -> dict:
     """MRP and discount % for bills priced as "MRP less discount" (cosmetics, FMCG).
 
     The discount is kept only when the bill's own arithmetic confirms it is a

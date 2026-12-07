@@ -119,6 +119,8 @@ _HINGLISH_WORDS: dict[str, str] = {
 
 @dataclass(frozen=True)
 class TtsRequest:
+    """Text to speak, and its language ("hi" or "en")."""
+
     text: str
     language: str
 
@@ -169,6 +171,7 @@ def samples_to_wav(samples: np.ndarray, sample_rate: int) -> bytes:
 
 
 def default_cache_dir() -> Path:
+    """Where the Kokoro model files are cached (TTS_CACHE_DIR, else HF_HOME)."""
     root = os.environ.get("TTS_CACHE_DIR") or os.environ.get("HF_HOME")
     base = Path(root) if root else Path.home() / ".cache" / "hisaab"
     return base / "kokoro"
@@ -194,7 +197,10 @@ def ensure_kokoro_files(cache_dir: Path | None = None) -> tuple[Path, Path]:
 
 
 class SpeechSynthesizer(Protocol):
-    def synthesize(self, request: TtsRequest) -> bytes: ...
+    """Anything that turns text into WAV bytes (Kokoro, or a test double)."""
+
+    def synthesize(self, request: TtsRequest) -> bytes:
+        """Returns WAV audio for the request."""
 
 
 class KokoroSynthesizer:
@@ -227,6 +233,7 @@ class KokoroSynthesizer:
             self._kokoro.create("hi", voice=self._voice_hi, speed=1.08, lang="hi")
 
     def synthesize(self, request: TtsRequest) -> bytes:
+        """Speaks the text in the requested voice; returns WAV bytes."""
         spoken = prepare_speech_text(request.text, request.language)
         if not spoken:
             raise UploadError(400, "No speakable text was received.")
@@ -254,6 +261,7 @@ def load_tts(
     voice_en: str = DEFAULT_VOICE_EN,
     cache_dir: Path | None = None,
 ) -> KokoroSynthesizer:
+    """Downloads (once) and loads the Kokoro voices."""
     model_path, voices_path = ensure_kokoro_files(cache_dir)
     synth = KokoroSynthesizer(model_path, voices_path, voice_hi=voice_hi, voice_en=voice_en)
     synth.warmup()

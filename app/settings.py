@@ -45,6 +45,8 @@ def _token(env: dict[str, str], name: str) -> str:
 
 @dataclass(frozen=True)
 class Settings:
+    """Server configuration, read from environment variables."""
+
     production: bool = False
     allow_anonymous: bool = False  # production refuses unauthenticated AI calls unless opted in
     max_body_bytes: int = 7 * 1024 * 1024  # base64 of a 5 MB photo, plus JSON
@@ -93,6 +95,7 @@ class Settings:
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Settings:
+        """Builds settings from the environment (or the given mapping, for tests)."""
         env = dict(os.environ if env is None else env)
         return cls(
             production=env.get("APP_ENV", "").lower() == "production",

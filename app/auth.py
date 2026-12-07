@@ -31,6 +31,8 @@ class AuthError(Exception):
 
 @dataclass(frozen=True)
 class User:
+    """A signed-in Firebase user."""
+
     uid: str
     provider: str  # "google.com"
 
@@ -66,6 +68,7 @@ class FirebaseTokenVerifier:
             return self._certs
 
     def verify(self, authorization: str | None) -> User:
+        """Checks an "Authorization: Bearer <id token>" header and returns its user; raises AuthError."""
         match = _BEARER.match((authorization or "").strip())
         if not match:
             raise AuthError("Please sign in again.")

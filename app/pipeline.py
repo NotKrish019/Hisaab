@@ -14,8 +14,9 @@ import numpy as np
 from app.layout import OcrLine, build_rows
 from app.ocr import OcrEngine
 from app.parser import parse_bill
+from app.parser_model import ParsedBill
 from app.profiles import SupplierProfile
-from app.verify import verify
+from app.verify import Verification, verify
 
 MAX_SIDE = 2000  # larger photos add time but not accuracy
 ORIENTATION_SIDE = 1000  # the sideways check needs box shapes only, so a smaller picture is enough
@@ -26,6 +27,7 @@ class ImageDecodeError(ValueError):
 
 
 def decode_image(data: bytes) -> np.ndarray:
+    """Decodes uploaded bytes into a BGR image; raises ImageDecodeError."""
     image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise ImageDecodeError("The file could not be opened as an image.")
@@ -95,7 +97,7 @@ GOOD_READ = 0.85  # mean OCR confidence of a page read the right way up
 RETRY_SCALES = (0.8, 1.25)  # try downscaled first (~64% pixels), upscale only if needed
 
 
-def trustworthy(bill, check) -> bool:
+def trustworthy(bill: ParsedBill, check: Verification) -> bool:
     """Every item line multiplies out and the totals reconcile."""
     every_line_checked = check.lines_checked == len(bill.items) > 0
     return (
@@ -107,7 +109,7 @@ def trustworthy(bill, check) -> bool:
     )
 
 
-def check_score(bill, check) -> float:
+def check_score(bill: ParsedBill, check: Verification) -> float:
     """How much of the bill's own arithmetic holds: used to choose between readings."""
     lines = check.lines_ok / max(len(bill.items), 1)
     return (
@@ -162,7 +164,7 @@ class BillReader:
         image: np.ndarray,
         profiles: Sequence[SupplierProfile],
         fixed_rotation: int | None = None,
-    ):
+    ) -> tuple[ParsedBill, Verification, int | None]:
         lines, rotation = self._read_upright(image, fixed_rotation=fixed_rotation)
         bill = parse_bill(build_rows(lines), profiles)
         return bill, verify(bill, _mean_score(lines)), rotation
@@ -209,4 +211,5 @@ class BillReader:
         }
 
     def read(self, data: bytes, profiles: Sequence[SupplierProfile] = ()) -> dict:
+        """Reads a bill from the uploaded photo bytes."""
         return self.read_image(decode_image(data), profiles)

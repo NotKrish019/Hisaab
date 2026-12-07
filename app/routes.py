@@ -12,11 +12,11 @@ from starlette.concurrency import run_in_threadpool
 from app.gate import AccessGate
 from app.http_io import decode_header_json, error_response, media_type, read_body, read_json
 from app.pipeline import ImageDecodeError
-from app.profiles import clean_profiles
+from app.profiles import SupplierProfile, clean_profiles
 from app.security import RateLimiter, UploadError, validate_image_bytes, validate_image_payload
 from app.settings import Settings
 from app.tts import validate_tts_payload
-from app.voice import AudioDecodeError, validate_voice_bytes, validate_voice_payload
+from app.voice import AudioDecodeError, VoiceRequest, validate_voice_bytes, validate_voice_payload
 
 logger = logging.getLogger("hisaab")
 
@@ -28,11 +28,12 @@ MAX_SPEECH_REQUEST_BYTES = 4096
 
 
 def bills_router(settings: Settings, gate: AccessGate) -> APIRouter:
+    """POST /api/extract-bill: reads a bill photo (signed-in, rate-limited, one scan at a time)."""
     router = APIRouter()
     limiter = RateLimiter(limit=settings.scans_per_minute)
     slots = asyncio.Semaphore(settings.max_concurrent_scans)  # OCR is CPU-heavy
 
-    async def read_upload(request: Request):
+    async def read_upload(request: Request) -> tuple[bytes, tuple[SupplierProfile, ...]]:
         """The validated image and the bill layouts this shop taught Hisaab (validated, never stored)."""
         content_type = media_type(request)
         if content_type == "application/json" or not content_type:
@@ -73,11 +74,12 @@ def bills_router(settings: Settings, gate: AccessGate) -> APIRouter:
 
 
 def voice_router(settings: Settings, gate: AccessGate) -> APIRouter:
+    """POST /api/transcribe: speech-to-text for the voice assistant."""
     router = APIRouter()
     limiter = RateLimiter(limit=settings.voice_requests_per_minute)
     slots = asyncio.Semaphore(PARALLEL_VOICE_JOBS)
 
-    async def read_recording(request: Request):
+    async def read_recording(request: Request) -> VoiceRequest:
         content_type = request.headers.get("content-type", "")
         kind = media_type(request)
         if kind == "application/json" or not kind:
@@ -118,6 +120,7 @@ def voice_router(settings: Settings, gate: AccessGate) -> APIRouter:
 
 
 def speech_router(settings: Settings, gate: AccessGate) -> APIRouter:
+    """POST /api/speak: text-to-speech for assistant replies."""
     router = APIRouter()
     limiter = RateLimiter(limit=settings.tts_requests_per_minute)
     slots = asyncio.Semaphore(PARALLEL_SPEECH_JOBS)

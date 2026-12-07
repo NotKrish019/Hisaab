@@ -18,6 +18,8 @@ TOLERANCE = 1.0  # rupees of rounding slack
 
 @dataclass(frozen=True)
 class Verification:
+    """How far the bill's numbers agree with each other."""
+
     lines_checked: int
     lines_ok: int
     items_match_subtotal: bool | None
@@ -51,6 +53,7 @@ def _missing_field_notes(bill: ParsedBill) -> list[str]:
 
 
 def verify(bill: ParsedBill, mean_ocr_score: float) -> Verification:
+    """Checks line maths and totals, and sets the confidence shown to the shopkeeper."""
     notes = list(bill.notes)
 
     checked = [item for item in bill.items if None not in (item["qty"], item["rate"], item["amount"])]

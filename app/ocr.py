@@ -12,7 +12,10 @@ from app.layout import OcrLine, Point
 
 
 class OcrEngine(Protocol):
-    def __call__(self, image: np.ndarray) -> list[OcrLine]: ...
+    """Detects and recognises text lines in an image."""
+
+    def __call__(self, image: np.ndarray) -> list[OcrLine]:
+        """Returns the text lines found in a BGR image."""
 
 
 class RapidOcrEngine:
@@ -39,6 +42,7 @@ class RapidOcrEngine:
         return [] if boxes is None else [tuple((float(x), float(y)) for x, y in box) for box in boxes]
 
     def __call__(self, image: np.ndarray) -> list[OcrLine]:
+        """Runs detection and recognition; returns lines with their boxes and scores."""
         # Explicit flags: RapidOCR remembers the last call's, so a detect() would leak into this one.
         result: Any = self._engine(image, use_det=True, use_cls=False, use_rec=True)  # RapidOCR returns a union
         if result.boxes is None or result.txts is None:

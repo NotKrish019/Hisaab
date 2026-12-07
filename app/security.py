@@ -56,6 +56,8 @@ _BASE64 = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
 
 
 class UploadError(ValueError):
+    """A rejected request, with the HTTP status to answer it with."""
+
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
         self.status = status
@@ -106,6 +108,7 @@ class RateLimiter:
         self._hits: dict[str, deque[float]] = {}
 
     def allow(self, client: str, now: float | None = None) -> bool:
+        """Records a request from `client`; False once it is over the window's limit."""
         now = time.monotonic() if now is None else now
         cutoff = now - self.window_seconds
         if len(self._hits) > self.max_clients:

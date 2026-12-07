@@ -37,27 +37,34 @@ class Box:
 
     @property
     def cx(self) -> float:
+        """Horizontal centre."""
         return (self.x0 + self.x1) / 2
 
     @property
     def cy(self) -> float:
+        """Vertical centre."""
         return (self.y0 + self.y1) / 2
 
     @property
     def height(self) -> float:
+        """Box height."""
         return self.y1 - self.y0
 
 
 @dataclass
 class Row:
+    """OCR boxes that sit on the same printed line, left to right."""
+
     boxes: list[Box]
 
     @property
     def cy(self) -> float:
+        """Average vertical centre of the row."""
         return sum(box.cy for box in self.boxes) / len(self.boxes)
 
     @property
     def text(self) -> str:
+        """The row read left to right."""
         return " ".join(box.text for box in self.boxes)
 
 
@@ -121,4 +128,5 @@ def group_rows(boxes: Sequence[Box]) -> list[Row]:
 
 
 def build_rows(lines: Sequence[OcrLine]) -> list[Row]:
+    """Straightens a tilted page and groups OCR lines into printed rows."""
     return group_rows(straighten(lines))

@@ -32,6 +32,8 @@ class KnowledgeError(ValueError):
 
 @dataclass(frozen=True)
 class Concept:
+    """One Markdown concept from the knowledge bundle: its path, type and front matter."""
+
     path: str  # relative to the bundle root, with forward slashes
     type: str
     meta: dict = field(repr=False)
@@ -39,6 +41,7 @@ class Concept:
 
     @property
     def title(self) -> str:
+        """The front-matter title, or one made from the file name."""
         return str(self.meta.get("title") or Path(self.path).stem.replace("-", " "))
 
 
@@ -79,7 +82,7 @@ def tokens(text: str) -> tuple[str, ...]:
     return tuple(_TOKEN.findall(str(text).lower()))
 
 
-def _as_list(value) -> list:
+def _as_list(value: object) -> list:
     """OKF §11.2: a single value is a list of one; null or empty is absent."""
     if value in (None, "", []):
         return []
@@ -97,6 +100,7 @@ class ColumnRule:
     source: str
 
     def matches(self, header: str) -> bool:
+        """True when a printed column header names this column."""
         words = tokens(header)
         if self.whole_header:
             return words in self.aliases

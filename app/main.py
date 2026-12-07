@@ -7,15 +7,15 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import Protocol
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.auth import FirebaseTokenVerifier
@@ -33,19 +33,26 @@ PUBLIC_DIR = Path(__file__).resolve().parent.parent / "public"
 NO_CACHE_PATHS = {"/", "/index.html", "/login", "/sw.js"}
 CORS_HEADERS = ["Authorization", "Content-Type", "X-Hisaab-Profiles", "X-Hisaab-Quality", "X-Hisaab-Hints"]
 logger = logging.getLogger("hisaab")
+Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 
 
 class BillReaderLike(Protocol):
-    def read(self, data: bytes, profiles: Sequence[SupplierProfile] = ()) -> dict: ...
+    """Anything that reads a bill photo into a bill dict (the OCR pipeline, or a test double)."""
+
+    def read(self, data: bytes, profiles: Sequence[SupplierProfile] = ()) -> dict:
+        """Reads one photo, using known supplier layouts."""
 
 
 class VoiceLike(Protocol):
-    def transcribe(self, request: VoiceRequest) -> dict: ...
+    """Anything that turns a recording into text (Whisper, or a test double)."""
+
+    def transcribe(self, request: VoiceRequest) -> dict:
+        """Transcribes one recording."""
 
 
 def _add_security_headers(app: FastAPI, settings: Settings) -> None:
     @app.middleware("http")
-    async def security_headers(request: Request, call_next):
+    async def security_headers(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         try:
             response = await call_next(request)
         except Exception:  # never leak a stack trace to the client
@@ -87,7 +94,7 @@ def _add_pages_and_status(app: FastAPI, auth_config: dict | None) -> None:
 def create_app(
     reader: BillReaderLike | None,
     settings: Settings | None = None,
-    lifespan=None,
+    lifespan: Lifespan | None = None,
     voice: VoiceLike | None = None,
     verifier: FirebaseTokenVerifier | None = None,
     tts: SpeechSynthesizer | None = None,
@@ -155,7 +162,7 @@ def create_production_app() -> FastAPI:
     settings = Settings.from_env()
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.reader = BillReader(RapidOcrEngine(threads=settings.ocr_threads or None))
         logger.info("OCR models loaded")
         # Speech and text-to-speech load in the background: the page and scanning answer at once.
