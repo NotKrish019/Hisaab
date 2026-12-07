@@ -346,104 +346,118 @@ function createUpiPanel({ initialApp, onChange }) {
   return { box, upiId, app: () => app };
 }
 
+/** The form's inputs, preset from the link (a spoken "pay Balaji 5000 by UPI" fills them in). */
+function createPayFields(ledgers, params) {
+  const selectedKey = initialSupplierKey(ledgers, params.get('supplier'));
+  return {
+    supplier: el('select', { required: true },
+      ledgers.map((ledger) => el('option', { value: ledger.key, selected: ledger.key === selectedKey },
+        `${ledger.name}${ledger.balanceDue > 0 ? ` (owe ${formatINR(ledger.balanceDue)})` : ''}`)),
+    ),
+    amount: el('input', {
+      type: 'number', inputmode: 'decimal', min: '1', step: 'any', required: true, class: 'amount-input',
+      value: cleanAmount(params.get('amount')) ?? '',
+    }),
+    date: el('input', { type: 'date', required: true, value: todayISO(), max: todayISO() }),
+    note: el('input', { type: 'text', maxlength: '120', placeholder: 'e.g. Weekly payment, cheque no.' }),
+    modePicker: createModePicker(PAYMENT_MODES.includes(params.get('mode')) ? params.get('mode') : null),
+  };
+}
+
+/**
+ * Hands a UPI payment to the phone's UPI app. Nothing is saved yet: a "did it go through?"
+ * panel waits at the top for when the shopkeeper comes back. Returns an error, or ''.
+ */
+function startUpiPayment(view, ctx, ledgers, { ledger, amount, upiId, app, date, note }) {
+  const id = normalizeUpiId(upiId);
+  if (!id) return 'Enter the supplier’s UPI ID (like name@okaxis), or scan their UPI QR.';
+  saveSupplier({ name: ledger.name, upi: id }); // remembered for next time
+  const url = upiPayUrl({ upi: id, name: ledger.name, amount, note: `Hisaab ${ledger.name}`.slice(0, 50), app });
+  const pendingPayment = { supplierName: ledger.name, amount, date: date || todayISO(), mode: 'upi', upiApp: app, note: cleanText(note), url };
+  setPendingUpi(pendingPayment);
+  view.querySelector('.pending-upi')?.remove();
+  view.querySelector('h1').after(pendingPanel(view, ctx, ledgers, pendingPayment));
+  view.querySelector('.pending-upi')?.scrollIntoView?.({ block: 'start' });
+  el('a', { href: url, rel: 'noopener' }).click(); // Android opens the UPI app (or its app chooser)
+  return '';
+}
+
+function payFormLayout(fields, { quick, split, upi, errorBox, submit }) {
+  return [
+    field({ label: 'Supplier', control: fields.supplier }),
+    field({ label: 'Amount (₹)', control: fields.amount }),
+    quick,
+    el('section', { class: 'split-section', 'aria-label': 'How this pays the bills' }, el('p', { class: 'split-heading' }, 'Bills it clears, oldest first'), split),
+    fields.modePicker.cards,
+    upi.box,
+    el(
+      'details',
+      { class: 'more-details' },
+      el('summary', {}, 'Date and note'),
+      el('div', { class: 'grid-2' }, field({ label: 'Date', control: fields.date }), field({ label: 'Note (optional)', control: fields.note })),
+    ),
+    errorBox,
+    submit,
+  ];
+}
+
 /** The payment form: pick a supplier, an amount and how it was paid. */
 function renderPayForm(view, ctx, ledgers, params) {
-  const selectedKey = initialSupplierKey(ledgers, params.get('supplier'));
-  const requestedMode = PAYMENT_MODES.includes(params.get('mode')) ? params.get('mode') : null;
-  const initialApp = UPI_APPS.includes(params.get('app')) ? params.get('app') : 'any';
-
-  const supplier = el('select', { required: true },
-    ledgers.map((ledger) => el('option', { value: ledger.key, selected: ledger.key === selectedKey },
-      `${ledger.name}${ledger.balanceDue > 0 ? ` (owe ${formatINR(ledger.balanceDue)})` : ''}`)),
-  );
-  const amount = el('input', {
-    type: 'number', inputmode: 'decimal', min: '1', step: 'any', required: true, class: 'amount-input',
-    value: cleanAmount(params.get('amount')) ?? '',
-  });
-  const date = el('input', { type: 'date', required: true, value: todayISO(), max: todayISO() });
-  const note = el('input', { type: 'text', maxlength: '120', placeholder: 'e.g. Weekly payment, cheque no.' });
+  const fields = createPayFields(ledgers, params);
   const split = el('div', { class: 'split', 'aria-live': 'polite' });
   const quick = el('div', { class: 'quick-amounts', role: 'group', 'aria-label': 'Quick amounts' });
   const errorBox = el('div', { class: 'error-list', role: 'alert', tabindex: '-1' });
   const submit = el('button', { type: 'submit', class: 'button block pay-submit' });
-  const modePicker = createModePicker(requestedMode);
-  const upi = createUpiPanel({ initialApp, onChange: () => refresh() });
-  const selectedLedger = () => ledgers.find((ledger) => ledger.key === supplier.value);
+  const upi = createUpiPanel({ initialApp: UPI_APPS.includes(params.get('app')) ? params.get('app') : 'any', onChange: () => refresh() });
+  /** The supplier, amount and mode as chosen right now. */
+  const current = () => ({
+    ledger: ledgers.find((ledger) => ledger.key === fields.supplier.value),
+    amount: cleanAmount(fields.amount.value),
+    mode: fields.modePicker.selected(),
+  });
   const setAmount = (sum) => {
-    amount.value = String(sum);
+    fields.amount.value = String(sum);
     refresh();
   };
 
   function refresh() {
-    const ledger = selectedLedger();
-    const value = cleanAmount(amount.value);
-    const mode = modePicker.selected();
-    split.replaceChildren(ledger ? splitRows(ledger, value, setAmount) : '');
+    const { ledger, amount, mode } = current();
+    split.replaceChildren(ledger ? splitRows(ledger, amount, setAmount) : '');
     quick.replaceChildren(...quickAmounts(ledger).map(([label, sum]) => el('button', { type: 'button', class: 'chip', onClick: () => setAmount(sum) }, label)));
     upi.box.hidden = mode !== 'upi';
     if (ledger && !upi.upiId.dataset.touched) upi.upiId.value = ledger.upi || '';
-    submit.disabled = !ledger || !value || !mode;
-    submit.textContent = submitLabel(mode, value ? formatINR(value) : '', upi.app());
+    submit.disabled = !ledger || !amount || !mode;
+    submit.textContent = submitLabel(mode, amount ? formatINR(amount) : '', upi.app());
   }
-
-  const startUpi = (ledger, value) => {
-    const id = normalizeUpiId(upi.upiId.value);
-    if (!id) {
-      errorBox.replaceChildren(el('p', {}, 'Enter the supplier’s UPI ID (like name@okaxis), or scan their UPI QR.'));
-      upi.upiId.focus();
-      return;
-    }
-    saveSupplier({ name: ledger.name, upi: id }); // remembered for next time
-    const url = upiPayUrl({ upi: id, name: ledger.name, amount: value, note: `Hisaab ${ledger.name}`.slice(0, 50), app: upi.app() });
-    const pendingPayment = { supplierName: ledger.name, amount: value, date: date.value || todayISO(), mode: 'upi', upiApp: upi.app(), note: cleanText(note.value), url };
-    setPendingUpi(pendingPayment);
-    // Show "did it go through?" now, so it is waiting when they come back from the UPI app.
-    view.querySelector('.pending-upi')?.remove();
-    view.querySelector('h1').after(pendingPanel(view, ctx, ledgers, pendingPayment));
-    view.querySelector('.pending-upi')?.scrollIntoView?.({ block: 'start' });
-    el('a', { href: url, rel: 'noopener' }).click(); // Android opens the UPI app (or its app chooser)
-  };
 
   const onSubmit = (event) => {
     event.preventDefault();
     errorBox.replaceChildren();
-    const ledger = selectedLedger();
-    const value = cleanAmount(amount.value);
-    const mode = modePicker.selected();
-    if (!ledger || !value || !mode) return;
+    const { ledger, amount, mode } = current();
+    if (!ledger || !amount || !mode) return;
+    const details = { date: fields.date.value, note: fields.note.value };
     if (mode === 'upi') {
-      startUpi(ledger, value);
+      const error = startUpiPayment(view, ctx, ledgers, { ledger, amount, upiId: upi.upiId.value, app: upi.app(), ...details });
+      if (error) {
+        errorBox.replaceChildren(el('p', {}, error));
+        upi.upiId.focus();
+      }
       return;
     }
-    const result = savePayment(view, ctx, ledgers, { supplierName: ledger.name, amount: value, date: date.value, mode, note: cleanText(note.value) });
+    const result = savePayment(view, ctx, ledgers, { supplierName: ledger.name, amount, mode, date: details.date, note: cleanText(details.note) });
     if (!result.ok) {
       errorBox.replaceChildren(el('ul', {}, result.errors.map((error) => el('li', {}, error))));
       errorBox.focus();
     }
   };
 
-  const form = el(
+  view.append(el(
     'form',
     { class: 'card stack pay-form', novalidate: true, 'aria-label': 'Payment details', onInput: refresh, onChange: refresh, onSubmit },
-    field({ label: 'Supplier', control: supplier }),
-    field({ label: 'Amount (₹)', control: amount }),
-    quick,
-    el('section', { class: 'split-section', 'aria-label': 'How this pays the bills' }, el('p', { class: 'split-heading' }, 'Bills it clears, oldest first'), split),
-    modePicker.cards,
-    upi.box,
-    el(
-      'details',
-      { class: 'more-details' },
-      el('summary', {}, 'Date and note'),
-      el('div', { class: 'grid-2' }, field({ label: 'Date', control: date }), field({ label: 'Note (optional)', control: note })),
-    ),
-    errorBox,
-    submit,
-  );
-
-  view.append(form);
+    ...payFormLayout(fields, { quick, split, upi, errorBox, submit }),
+  ));
   refresh();
-  if (params.get('voice') && !amount.value) amount.focus();
+  if (params.get('voice') && !fields.amount.value) fields.amount.focus();
 }
 
 export function renderPayment(view, ctx, params) {
