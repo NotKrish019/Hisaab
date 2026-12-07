@@ -223,6 +223,8 @@ function supplierAccountFieldset(fields) {
 /**
  * The review/edit form for a bill. AI results land here first so the
  * shopkeeper always confirms what the AI read before anything is saved.
+ * @param {HTMLElement} container
+ * @param {{ initial?: Record<string, any>, onSaved: Function, onCancel?: Function }} options
  */
 export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
   const editingId = typeof initial.id === 'string' && initial.id ? initial.id : '';

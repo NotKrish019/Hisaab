@@ -96,7 +96,10 @@ export async function extractBill({ blob, base64, mimeType, profiles = [] }) {
   return body.bill;
 }
 
-/** Sends a recording to our own speech-to-text (Whisper on our server). */
+/**
+ * Sends a recording to our own speech-to-text (Whisper on our server).
+ * @param {{ blob?: Blob, base64?: string, mimeType?: string, hints?: string[], quality?: 'fast' | 'accurate' }} request
+ */
 export async function transcribeAudio({ blob, base64, mimeType, hints = [], quality = 'accurate' }) {
   let response;
   try {

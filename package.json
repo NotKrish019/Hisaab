@@ -6,7 +6,8 @@
     "test": "node --test \"tests/js/*.test.js\"",
     "test:e2e": "node tests/e2e/smoke.mjs",
     "coverage": "node --test --experimental-test-coverage --test-coverage-lines=80 \"tests/js/*.test.js\"",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "typecheck": "tsc -p jsconfig.json"
   },
   "license": "MIT",
   "type": "module",
@@ -15,7 +16,8 @@
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",
     "globals": "^17.14.0",
-    "playwright": "^1.65.2"
+    "playwright": "^1.65.2",
+    "typescript": "^5.6.3"
   },
   "private": true,
   "engines": {

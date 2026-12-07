@@ -156,6 +156,7 @@ export function deletePayment(id) {
 /**
  * Adds a supplier, or updates a known one. A phone number is only replaced
  * when a valid new one is given, so "add supplier" never wipes a saved number.
+ * @param {{ name?: string, phone?: string | null, upi?: string, gstin?: string, layout?: object }} [supplier]
  */
 export function saveSupplier({ name, phone, upi, gstin, layout } = {}) {
   const supplier = normalizeSupplier({ name, phone, upi, gstin, layout });

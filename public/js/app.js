@@ -98,7 +98,7 @@ function render({ keepFocus = false } = {}) {
     if (heading && !keepFocus) riseWords(heading);
     document.title = `${t(route.titleKey)} · Hisaab`;
 
-    for (const link of document.querySelectorAll('.tab-bar a')) {
+    for (const link of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.tab-bar a'))) {
       if (link.dataset.route === route.tab) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }

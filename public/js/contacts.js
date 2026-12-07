@@ -24,9 +24,15 @@ export function formatMobile(phone) {
   return local.length === 10 ? `+91 ${local.slice(0, 5)} ${local.slice(5)}` : String(phone ?? '');
 }
 
+/**
+ * The Contact Picker API (not yet in TypeScript's DOM types).
+ * @returns {{ select: (props: string[], options: { multiple: boolean }) => Promise<Array<{ name?: string[], tel?: string[] }>> } | undefined}
+ */
+const contactsManager = () => /** @type {any} */ (navigator).contacts;
+
 /** True where the browser can open the phone's contact book (Chrome on Android). */
 export const contactPickerSupported = () =>
-  typeof navigator !== 'undefined' && 'contacts' in navigator && typeof navigator.contacts?.select === 'function';
+  typeof navigator !== 'undefined' && typeof contactsManager()?.select === 'function';
 
 /**
  * Opens the phone's contact picker for one contact. Resolves to
@@ -34,7 +40,7 @@ export const contactPickerSupported = () =>
  */
 export async function pickContact() {
   if (!contactPickerSupported()) return null;
-  const [contact] = await navigator.contacts.select(['name', 'tel'], { multiple: false });
+  const [contact] = await contactsManager().select(['name', 'tel'], { multiple: false });
   if (!contact) return null;
   const phone = (contact.tel ?? []).map(normalizeMobile).find(Boolean) ?? null;
   return { name: contact.name?.[0] ?? '', phone, hadNumbers: (contact.tel ?? []).length > 0 };

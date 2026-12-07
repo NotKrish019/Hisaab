@@ -17,6 +17,11 @@ const CONFIDENCE_LEVELS = new Set(['high', 'medium', 'low']);
 const GSTIN_PATTERN = /^[0-9]{2}[A-Z0-9]{13}$/;
 
 /** Trims, strips control characters, collapses whitespace and caps length. */
+/**
+ * @param {unknown} value
+ * @param {number} [maxLength]
+ * @returns {string}
+ */
 export function cleanText(value, maxLength = LIMITS.textShort) {
   if (typeof value !== 'string' && typeof value !== 'number') return '';
   return String(value)

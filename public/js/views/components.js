@@ -9,7 +9,10 @@ function serialFor(amount) {
   return `7HB ${String(Math.round(amount * 7919) % 1_000_000).padStart(6, '0')}`;
 }
 
-/** The hero amount, presented as a rupee note with guilloché, watermark and thread. */
+/**
+ * The hero amount, presented as a rupee note with guilloché, watermark and thread.
+ * @param {{ label: string, amount: number, footer?: Node | string, morph?: string | null, issuer?: string }} options
+ */
 export function rupeeNote({ label, amount, footer, morph = null, issuer = 'हिसाब · SUPPLIER LEDGER' }) {
   const value = el('p', { class: 'note-amount' });
   if (morph) {
@@ -103,7 +106,8 @@ export function whatsappLink(payment, language, label = 'Send on WhatsApp', phon
 }
 
 /** A WhatsApp number field with a "pick from contacts" button where the phone allows it. */
-export function phoneField({ value = '', onPicked = () => {}, label = 'WhatsApp number (optional)' } = {}) {
+/** @param {{ value?: string, onPicked?: (contact: object) => void, label?: string }} [options] */
+export function phoneField({ value = '', onPicked = (_contact) => {}, label = 'WhatsApp number (optional)' } = {}) {
   const input = el('input', {
     type: 'tel',
     inputmode: 'tel',

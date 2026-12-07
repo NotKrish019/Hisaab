@@ -26,7 +26,10 @@ export function uid(prefix) {
   return `${prefix}-${idCounter}`;
 }
 
-/** A labelled form field: <div><label/><input/><hint/></div>. */
+/**
+ * A labelled form field: <div><label/><input/><hint/></div>.
+ * @param {{ label: string, hint?: string, control: HTMLElement }} options
+ */
 export function field({ label, hint, control }) {
   const id = control.id || uid('field');
   control.id = id;

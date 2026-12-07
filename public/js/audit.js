@@ -181,6 +181,8 @@ let watchCache = null;
 /**
  * Rate rises, cheaper suppliers and margins, from bills in the last `days` days.
  * `today` is an ISO date.
+ * @param {object[]} bills
+ * @param {{ today?: string, days?: number }} [options]
  */
 export function priceWatch(bills, { today, days = WINDOW_DAYS } = {}) {
   if (

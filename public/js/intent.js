@@ -247,12 +247,13 @@ export function parseAmount(text) {
     }))
     .filter((c) => c.value > 0 && !c.isDate);
   if (!candidates.length) return null;
-  candidates.sort((a, b) => b.currency - a.currency || b.scaled - a.scaled || b.value - a.value);
+  candidates.sort((a, b) => Number(b.currency) - Number(a.currency) || Number(b.scaled) - Number(a.scaled) || b.value - a.value);
   return candidates[0].value;
 }
 
 /* ---------- Payment mode and date ---------- */
 
+/** @type {Array<[string, RegExp]>} */
 const MODES = [
   ['upi', /\b(upi|u p i|gpay|g pay|google pay|phonepe|phone pe|paytm|bhim|online|qr|scan)\b/],
   ['cheque', /\b(cheque|check|chek|chaque|cheq)\b/],
@@ -501,6 +502,7 @@ const WANT_TO_PAY = new RegExp(
   ].map((phrase) => `\\b${phrase}\\b`).join('|') + '|^pay\\b|^send\\b',
 );
 
+/** @type {Array<[string, RegExp]>} */
 const UPI_APPS = [
   ['phonepe', /\b(phonepe|phone pe|phonpe|fonpe|phone pay|fone pe)\b/],
   ['gpay', /\b(gpay|g pay|google pay|googlepay|gugal pe|google pe|tez)\b/],

@@ -154,7 +154,7 @@ export function syncShellLabels() {
   if (tagline) tagline.textContent = t('tagline');
 
   const routeMap = { home: 'navKhata', add: 'navScan', pay: 'navPay' };
-  for (const link of document.querySelectorAll('.tab-bar a')) {
+  for (const link of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.tab-bar a'))) {
     const labelKey = routeMap[link.dataset.route];
     const span = [...link.querySelectorAll('span')].at(-1);
     if (labelKey && span) span.textContent = t(labelKey);

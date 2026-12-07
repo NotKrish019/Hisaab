@@ -14,7 +14,8 @@ export function voiceSupported() {
 }
 
 export class Recorder {
-  constructor({ onLevel = () => {}, onAutoStop = () => {} } = {}) {
+  /** @param {{ onLevel?: (level: number) => void, onAutoStop?: () => void }} [options] */
+  constructor({ onLevel = (_level) => {}, onAutoStop = () => {} } = {}) {
     this.onLevel = onLevel;
     this.onAutoStop = onAutoStop;
     this.chunks = [];
