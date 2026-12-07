@@ -235,6 +235,51 @@ async function loadStatus() {
   return status;
 }
 
+/** Signed out: remember where they were headed, then show the sign-in screen at /login. */
+function showSignedOut() {
+  stopSync();
+  resetConversation();
+  ctx.account = null;
+  accountButton.hidden = true;
+  if (location.pathname !== '/login' && location.hash && location.hash !== '#/login') {
+    pendingRoute = location.hash;
+  }
+  if (location.pathname !== '/login' || location.hash) {
+    history.replaceState(null, '', '/login');
+  }
+  document.body.classList.add('signed-out');
+  document.title = 'Sign in · Hisaab';
+  viewRoot.replaceChildren();
+  renderLogin(viewRoot);
+  viewRoot.querySelector('h1')?.focus({ preventScroll: true });
+}
+
+/**
+ * Firebase could not start. An outdated service worker can block the SDK: update it and
+ * reload, once per session. Otherwise explain that sign-in needs the internet once.
+ */
+async function recoverFromFirebaseError(error) {
+  console.warn('Firebase could not start', error);
+  if (navigator.onLine && navigator.serviceWorker?.controller && !sessionStorage.getItem('hisaab:sdk-retry')) {
+    sessionStorage.setItem('hisaab:sdk-retry', '1');
+    const registration = await navigator.serviceWorker.getRegistration().catch(() => null);
+    await registration?.update().catch(() => {});
+    setTimeout(() => location.reload(), 800);
+    return;
+  }
+  showMessage('Connect to the internet once to sign in. After that, Hisaab also works offline.');
+}
+
+/** Turns on scanning, voice and speech as the server reports them, and registers the service worker. */
+function applyStatus(status) {
+  ctx.aiEnabled = Boolean(status.aiEnabled);
+  ctx.voiceEnabled = Boolean(status.voiceEnabled);
+  ctx.ttsEnabled = Boolean(status.ttsEnabled);
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+}
+
 async function start() {
   loadStore();
   syncShellLabels();
@@ -245,12 +290,7 @@ async function start() {
     showMessage('Could not reach Hisaab just now. Check your connection and refresh to sign in.');
     return;
   }
-  ctx.aiEnabled = Boolean(status.aiEnabled);
-  ctx.voiceEnabled = Boolean(status.voiceEnabled);
-  ctx.ttsEnabled = Boolean(status.ttsEnabled);
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
-  }
+  applyStatus(status);
 
   const authConfig = authConfigFrom(status);
   if (!authConfig) {
@@ -258,40 +298,16 @@ async function start() {
     openApp(); // sign-in not set up: the khata lives on this phone only
     return;
   }
-
   try {
     await initFirebase(authConfig);
   } catch (error) {
-    console.warn('Firebase could not start', error);
-    // An outdated service worker can block the SDK: update it and reload, once per session.
-    if (navigator.onLine && navigator.serviceWorker?.controller && !sessionStorage.getItem('hisaab:sdk-retry')) {
-      sessionStorage.setItem('hisaab:sdk-retry', '1');
-      const registration = await navigator.serviceWorker.getRegistration().catch(() => null);
-      await registration?.update().catch(() => {});
-      setTimeout(() => location.reload(), 800);
-      return;
-    }
-    showMessage('Connect to the internet once to sign in. After that, Hisaab also works offline.');
+    await recoverFromFirebaseError(error);
     return;
   }
   setTokenProvider(idToken);
   watchUser(async (user) => {
     if (!user) {
-      stopSync();
-      resetConversation();
-      ctx.account = null;
-      accountButton.hidden = true;
-      if (location.pathname !== '/login' && location.hash && location.hash !== '#/login') {
-        pendingRoute = location.hash;
-      }
-      if (location.pathname !== '/login' || location.hash) {
-        history.replaceState(null, '', '/login');
-      }
-      document.body.classList.add('signed-out');
-      document.title = 'Sign in · Hisaab';
-      viewRoot.replaceChildren();
-      renderLogin(viewRoot);
-      viewRoot.querySelector('h1')?.focus({ preventScroll: true });
+      showSignedOut();
       return;
     }
     showMessage('Opening your khata…');

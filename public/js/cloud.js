@@ -31,6 +31,64 @@ async function writeAll(db, sdk, uid, writes) {
   }
 }
 
+/** Sends every change made on this phone to Firestore. Not awaited: offline writes wait in Firestore's queue. */
+function pushLocalChanges(db, sdk, uid, reportFailure) {
+  onStoreChange((change) => {
+    if (change.type === 'put') {
+      const id = docId(change.collection, change.record);
+      sdk.setDoc(sdk.doc(db, 'users', uid, change.collection, id), plain(change.record)).catch(reportFailure);
+    } else if (change.type === 'delete') {
+      sdk.deleteDoc(sdk.doc(db, 'users', uid, change.collection, change.id)).catch(reportFailure);
+    } else if (change.type === 'replace') {
+      replaceRemote(db, sdk, uid, change.data).catch(reportFailure);
+    }
+  });
+}
+
+/** Bills entered on this phone before signing in belong to whoever signs in first. */
+function claimLocalData(db, sdk, uid, reportFailure) {
+  const unclaimed = takeUnclaimedData();
+  if (!unclaimed) return;
+  mergeData(unclaimed);
+  const writes = COLLECTIONS.flatMap((collection) =>
+    unclaimed[collection].map((record) => ({ collection, id: docId(collection, record), record })),
+  );
+  writeAll(db, sdk, uid, writes).catch(reportFailure);
+}
+
+/**
+ * Live copies of each collection. Resolves after the first snapshot of every collection (which
+ * may come from Firestore's offline cache), or after 4 s: never hold the app on a slow network.
+ */
+function listenToAccount(db, sdk, uid, { onRemoteChange, reportFailure }) {
+  let firstLoads = COLLECTIONS.length;
+  return new Promise((resolve) => {
+    const loaded = () => {
+      firstLoads -= 1;
+      if (firstLoads === 0) resolve();
+    };
+    const onSnapshot = (collection) => (snapshot) => {
+      const records = snapshot.docs.map((d) => d.data());
+      // An empty offline cache (new browser storage) must not blank a khata the phone already has.
+      const unconfirmedEmpty = snapshot.metadata.fromCache && records.length === 0 && getData()[collection].length > 0;
+      const changed = unconfirmedEmpty ? false : setCollection(collection, records);
+      if (firstLoads > 0) loaded();
+      else if (changed && !snapshot.metadata.hasPendingWrites) onRemoteChange?.();
+    };
+    const onFailure = (error) => {
+      reportFailure(error);
+      if (firstLoads > 0) {
+        firstLoads = 0;
+        resolve();
+      }
+    };
+    stopListening = COLLECTIONS.map((collection) =>
+      sdk.onSnapshot(sdk.collection(db, 'users', uid, collection), onSnapshot(collection), onFailure),
+    );
+    setTimeout(resolve, 4000);
+  });
+}
+
 /**
  * Starts syncing for a signed-in user. `onRemoteChange` runs when data
  * arrives from another device; `onError` gets a short message to show.
@@ -47,64 +105,14 @@ export async function startSync(user, { onRemoteChange, onError }) {
       ? 'Your khata could not be saved to your account. Please sign in again.'
       : 'Saved on this phone. It will reach your account when the internet is back.');
   };
-
-  // Every change on this phone goes to Firestore. Not awaited: offline writes wait in Firestore's queue.
-  onStoreChange((change) => {
-    if (change.type === 'put') {
-      const id = docId(change.collection, change.record);
-      sdk.setDoc(sdk.doc(db, 'users', uid, change.collection, id), plain(change.record)).catch(reportFailure);
-    } else if (change.type === 'delete') {
-      sdk.deleteDoc(sdk.doc(db, 'users', uid, change.collection, change.id)).catch(reportFailure);
-    } else if (change.type === 'replace') {
-      replaceRemote(db, sdk, uid, change.data).catch(reportFailure);
-    }
-  });
-
-  // Bills entered on this phone before signing in belong to whoever signs in first.
-  const unclaimed = takeUnclaimedData();
-  if (unclaimed) {
-    mergeData(unclaimed);
-    const writes = COLLECTIONS.flatMap((collection) =>
-      unclaimed[collection].map((record) => ({ collection, id: docId(collection, record), record })),
-    );
-    writeAll(db, sdk, uid, writes).catch(reportFailure);
-  }
-
+  pushLocalChanges(db, sdk, uid, reportFailure);
+  claimLocalData(db, sdk, uid, reportFailure);
   sdk.setDoc(
     sdk.doc(db, 'users', uid),
     { provider: user.providerData?.[0]?.providerId ?? '', lastSignInAt: sdk.serverTimestamp() },
     { merge: true },
   ).catch(() => {});
-
-  // Live copies of each collection. The first snapshot may come from Firestore's offline cache.
-  let firstLoads = COLLECTIONS.length;
-  await new Promise((resolve) => {
-    stopListening = COLLECTIONS.map((collection) =>
-      sdk.onSnapshot(
-        sdk.collection(db, 'users', uid, collection),
-        (snapshot) => {
-          const records = snapshot.docs.map((d) => d.data());
-          // An empty offline cache (new browser storage) must not blank a khata the phone already has.
-          const unconfirmedEmpty = snapshot.metadata.fromCache && records.length === 0 && getData()[collection].length > 0;
-          const changed = unconfirmedEmpty ? false : setCollection(collection, records);
-          if (firstLoads > 0) {
-            firstLoads -= 1;
-            if (firstLoads === 0) resolve();
-          } else if (changed && !snapshot.metadata.hasPendingWrites) {
-            onRemoteChange?.();
-          }
-        },
-        (error) => {
-          reportFailure(error);
-          if (firstLoads > 0) {
-            firstLoads = 0;
-            resolve();
-          }
-        },
-      ),
-    );
-    setTimeout(resolve, 4000); // never hold the app on a slow network: the phone's copy is already shown
-  });
+  await listenToAccount(db, sdk, uid, { onRemoteChange, reportFailure });
 }
 
 /** Makes the account match `data` exactly (sample shop, restore from backup, or clear). */
