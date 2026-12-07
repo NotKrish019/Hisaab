@@ -160,23 +160,34 @@ export function deletePayment(id) {
  */
 export function saveSupplier({ name, phone, upi, gstin, layout } = {}) {
   const supplier = normalizeSupplier({ name, phone, upi, gstin, layout });
-  if (!supplier) return { ok: false, errors: ['Supplier name is required.'] };
-  if (phone && !supplier.phone) return { ok: false, errors: ['Enter a 10-digit Indian mobile number.'] };
-  if (upi && !supplier.upi) return { ok: false, errors: ['Enter a UPI ID like name@okaxis.'] };
+  const error = supplierError(supplier, { phone, upi });
+  if (error) return { ok: false, errors: [error] };
   const existing = state.suppliers.find((item) => item.key === supplier.key);
-  const record = existing
-    ? {
-        ...existing,
-        name: supplier.name || existing.name,
-        phone: supplier.phone || existing.phone,
-        upi: supplier.upi || existing.upi || '',
-        ...(supplier.gstin || existing.gstin ? { gstin: supplier.gstin || existing.gstin } : {}),
-        ...mergedLayout(existing.layout, supplier.layout),
-      }
-    : supplier;
+  const record = existing ? mergeSupplier(existing, supplier) : supplier;
   state = { ...state, suppliers: [...state.suppliers.filter((item) => item.key !== supplier.key), record] };
   emit({ type: 'put', collection: 'suppliers', record });
   return { ok: true, record, created: !existing, persisted: persist() };
+}
+
+/** Why a supplier cannot be saved: no name, or a phone or UPI ID that did not survive cleaning. */
+function supplierError(supplier, given) {
+  if (!supplier) return 'Supplier name is required.';
+  if (given.phone && !supplier.phone) return 'Enter a 10-digit Indian mobile number.';
+  if (given.upi && !supplier.upi) return 'Enter a UPI ID like name@okaxis.';
+  return '';
+}
+
+/** New details win; anything not given keeps its saved value. */
+function mergeSupplier(existing, update) {
+  const gstin = update.gstin || existing.gstin;
+  return {
+    ...existing,
+    name: update.name || existing.name,
+    phone: update.phone || existing.phone,
+    upi: update.upi || existing.upi || '',
+    ...(gstin ? { gstin } : {}),
+    ...mergedLayout(existing.layout, update.layout),
+  };
 }
 
 function mergedLayout(saved, learned) {

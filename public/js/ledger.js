@@ -74,30 +74,18 @@ export function buildSupplierLedger(bills, payments) {
 
 let ledgerCache = null;
 
-/**
- * Groups all records by supplier and returns ledgers sorted by amount due.
- * `suppliers` adds ones saved without any bill yet, and their WhatsApp numbers.
- * Results are memoized on the immutable store array references and lengths.
- */
-export function buildLedgers(bills, payments, suppliers = []) {
-  if (
-    ledgerCache &&
-    ledgerCache.bills === bills &&
-    ledgerCache.billsLen === bills.length &&
-    ledgerCache.payments === payments &&
-    ledgerCache.paymentsLen === payments.length &&
-    ledgerCache.suppliers === suppliers &&
-    ledgerCache.suppliersLen === suppliers.length
-  ) {
-    return ledgerCache.result;
-  }
+/** True when the inputs are the same arrays, unchanged in length, as last time. */
+const sameInputs = (cache, inputs) =>
+  Boolean(cache) && Object.entries(inputs).every(([name, list]) => cache[name] === list && cache[`${name}Len`] === list.length);
+
+/** Bills, payments and saved suppliers grouped by supplier key. */
+function groupBySupplier(bills, payments, suppliers) {
   const groups = new Map();
   const groupFor = (name) => {
     const key = supplierKey(name);
-    if (!groups.has(key)) groups.set(key, { key, name, latestDate: '', bills: [], payments: [] });
+    if (!groups.has(key)) groups.set(key, { key, name, latestDate: '', bills: [], payments: [], contact: null });
     return groups.get(key);
   };
-
   for (const bill of bills) {
     const group = groupFor(bill.supplierName);
     group.bills.push(bill);
@@ -108,32 +96,32 @@ export function buildLedgers(bills, payments, suppliers = []) {
     }
   }
   for (const payment of payments) groupFor(payment.supplierName).payments.push(payment);
-  const contacts = new Map();
   for (const supplier of suppliers) {
     const group = groupFor(supplier.name);
     if (!group.bills.length) group.name = supplier.name;
-    contacts.set(group.key, supplier);
+    group.contact = supplier;
   }
+  return [...groups.values()].filter((group) => group.key);
+}
 
-  const result = [...groups.values()]
-    .filter((group) => group.key)
+/**
+ * Groups all records by supplier and returns ledgers sorted by amount due.
+ * `suppliers` adds ones saved without any bill yet, and their WhatsApp numbers.
+ * Results are memoized on the immutable store array references and lengths.
+ */
+export function buildLedgers(bills, payments, suppliers = []) {
+  const inputs = { bills, payments, suppliers };
+  if (sameInputs(ledgerCache, inputs)) return ledgerCache.result;
+  const result = groupBySupplier(bills, payments, suppliers)
     .map((group) => ({
       key: group.key,
       name: group.name,
-      phone: contacts.get(group.key)?.phone ?? '',
-      upi: contacts.get(group.key)?.upi ?? '',
+      phone: group.contact?.phone ?? '',
+      upi: group.contact?.upi ?? '',
       ...buildSupplierLedger(group.bills, group.payments),
     }))
     .sort((a, b) => b.balanceDue - a.balanceDue || a.name.localeCompare(b.name));
-  ledgerCache = {
-    bills,
-    billsLen: bills.length,
-    payments,
-    paymentsLen: payments.length,
-    suppliers,
-    suppliersLen: suppliers.length,
-    result,
-  };
+  ledgerCache = { bills, billsLen: bills.length, payments, paymentsLen: payments.length, suppliers, suppliersLen: suppliers.length, result };
   return result;
 }
 

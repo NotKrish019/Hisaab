@@ -82,43 +82,49 @@ function browserSpeak(text, language, button) {
   globalThis.speechSynthesis.speak(utterance);
 }
 
+/** Marks a speak button as playing (and loading, until the audio is ready). */
+function markPlaying(button, loading) {
+  if (!button) return;
+  activeSpeakButton = button;
+  button.setAttribute('aria-pressed', 'true');
+  if (loading) button.setAttribute('aria-busy', 'true');
+}
+
+/** Plays our server's voice for the reply; resets the button when it ends or fails. */
+async function playServerVoice(text, language, button) {
+  const url = await fetchSpeechUrl(text, language);
+  if (activeSpeakButton !== button) return; // cancelled or replaced while fetching
+  button?.removeAttribute('aria-busy');
+  const audio = new Audio(url);
+  activeAudio = audio;
+  const clear = () => {
+    if (activeAudio === audio) activeAudio = null;
+    if (activeSpeakButton !== button) return;
+    button?.setAttribute('aria-pressed', 'false');
+    button?.removeAttribute('aria-busy');
+    activeSpeakButton = null;
+  };
+  audio.addEventListener('ended', clear, { once: true });
+  audio.addEventListener('error', clear, { once: true });
+  await audio.play();
+}
+
 /** Toggles or plays spoken output for an assistant chat reply. */
 export async function speak(text, language, { ttsEnabled = false, button = null } = {}) {
   const wasSame = Boolean(button && activeSpeakButton === button);
   stopSpeech();
   if (wasSame) return;
-
   if (!ttsEnabled) {
     browserSpeak(text, language, button);
     return;
   }
-
-  if (button) {
-    activeSpeakButton = button;
-    button.setAttribute('aria-pressed', 'true');
-    if (!ttsCache.has(`${language}|${text}`)) button.setAttribute('aria-busy', 'true');
-  }
+  markPlaying(button, !ttsCache.has(`${language}|${text}`));
   try {
-    const url = await fetchSpeechUrl(text, language);
-    if (activeSpeakButton !== button) return; // cancelled or replaced while fetching
-    button?.removeAttribute('aria-busy');
-    const audio = new Audio(url);
-    activeAudio = audio;
-    const clear = () => {
-      if (activeAudio === audio) activeAudio = null;
-      if (activeSpeakButton === button) {
-        button?.setAttribute('aria-pressed', 'false');
-        button?.removeAttribute('aria-busy');
-        activeSpeakButton = null;
-      }
-    };
-    audio.addEventListener('ended', clear, { once: true });
-    audio.addEventListener('error', clear, { once: true });
-    await audio.play();
+    await playServerVoice(text, language, button);
   } catch {
-    if (activeSpeakButton === button) {
-      stopSpeech();
-      browserSpeak(text, language, button);
-    }
+    // Our voice is unavailable: fall back to the phone's own, unless the user moved on.
+    if (activeSpeakButton !== button) return;
+    stopSpeech();
+    browserSpeak(text, language, button);
   }
 }
