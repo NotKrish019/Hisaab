@@ -121,12 +121,52 @@ const photoPickerButton = (onClick) =>
     el('span', { class: 'camera-hint' }, 'Take the photo in your camera app first, then pick it here. Printed bills read best.'),
   );
 
+/** The hidden gallery picker; a chosen photo goes straight to the scanner. */
+function galleryPicker(scanner) {
+  return el('input', {
+    type: 'file',
+    id: 'bill-photo',
+    hidden: true,
+    'aria-hidden': 'true',
+    accept: 'image/jpeg,image/png,image/webp',
+    // No `capture`: forcing the phone's camera app is what gets Chrome killed on low-memory phones.
+    onChange: (event) => {
+      const [file] = event.target.files;
+      event.target.value = '';
+      if (file) scanner.scanImage(() => prepareImage(file));
+    },
+  });
+}
+
+const cameraButton = (onClick) =>
+  el(
+    'button',
+    { type: 'button', class: 'camera-target', onClick },
+    el('span', { class: 'camera-icon', 'aria-hidden': 'true' }),
+    el('span', { class: 'camera-title' }, t('scanWithCamera')),
+    el('span', { class: 'camera-hint' }, 'Lay the bill flat in good light. Printed bills read best.'),
+  );
+
+/** Camera (where the page can use it), gallery, or typing the bill in. */
+function sourceChooser({ scanner, openCamera }) {
+  const galleryInput = galleryPicker(scanner);
+  const cameraTrigger = openCamera ? cameraButton(openCamera) : null;
+  const chooser = el(
+    'div',
+    { class: 'stack' },
+    cameraTrigger,
+    galleryInput,
+    openCamera
+      ? el('button', { type: 'button', class: 'button ghost block', onClick: () => galleryInput.click() }, t('chooseGallery'))
+      : photoPickerButton(() => galleryInput.click()),
+    el('button', { type: 'button', class: 'button ghost block', onClick: () => scanner.showForm() }, t('orTypeItIn')),
+  );
+  return { chooser, cameraTrigger };
+}
+
 /** The ways to bring in a bill: camera, gallery, or typing it in. */
 function createCameraControls({ status, frame, scanner }) {
   let camera = null;
-  let cameraTrigger = null;
-  const useInPageCamera = inPageCameraSupported();
-
   const closeCamera = ({ restoreFocus = false } = {}) => {
     camera?.stop();
     camera = null;
@@ -160,44 +200,9 @@ function createCameraControls({ status, frame, scanner }) {
       shutter.disabled = false;
     }
   };
-  const onPhotoChosen = (event) => {
-    const [file] = event.target.files;
-    event.target.value = '';
-    if (file) scanner.scanImage(() => prepareImage(file));
-  };
 
-  const { viewfinder, video, shutter } = createViewfinder({
-    onShutter: takePhoto,
-    onCancel: () => closeCamera({ restoreFocus: true }),
-  });
-  const galleryInput = el('input', {
-    type: 'file',
-    id: 'bill-photo',
-    hidden: true,
-    'aria-hidden': 'true',
-    accept: 'image/jpeg,image/png,image/webp',
-    // No `capture`: forcing the phone's camera app is what gets Chrome killed on low-memory phones.
-    onChange: onPhotoChosen,
-  });
-  if (useInPageCamera) {
-    cameraTrigger = el(
-      'button',
-      { type: 'button', class: 'camera-target', onClick: openCamera },
-      el('span', { class: 'camera-icon', 'aria-hidden': 'true' }),
-      el('span', { class: 'camera-title' }, t('scanWithCamera')),
-      el('span', { class: 'camera-hint' }, 'Lay the bill flat in good light. Printed bills read best.'),
-    );
-  }
-  const chooser = el(
-    'div',
-    { class: 'stack' },
-    cameraTrigger,
-    galleryInput,
-    useInPageCamera
-      ? el('button', { type: 'button', class: 'button ghost block', onClick: () => galleryInput.click() }, t('chooseGallery'))
-      : photoPickerButton(() => galleryInput.click()),
-    el('button', { type: 'button', class: 'button ghost block', onClick: () => scanner.showForm() }, t('orTypeItIn')),
-  );
+  const { viewfinder, video, shutter } = createViewfinder({ onShutter: takePhoto, onCancel: () => closeCamera({ restoreFocus: true }) });
+  const { chooser, cameraTrigger } = sourceChooser({ scanner, openCamera: inPageCameraSupported() ? openCamera : null });
   return { chooser, viewfinder, stop: () => camera?.stop() };
 }
 
