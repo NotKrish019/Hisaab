@@ -150,3 +150,15 @@ describe('home week summary', () => {
     assert.deepEqual(weekSummary(bills, ledgers, '2026-12-07'), { totalDue: 1500, withDues: 2, billsThisWeek: 2, spentThisWeek: 1500 });
   });
 });
+
+describe('supplier facts', () => {
+  it('lists the advance first only when there is one', async () => {
+    const { supplierFacts } = await import('../../public/js/views/supplier.js');
+    const base = { paidTill: null, unpaidCount: 2, lastPaymentDate: null, advance: 0 };
+    assert.deepEqual(supplierFacts(base).map(([label]) => label), ['Paid till', 'Unpaid bills', 'Last payment']);
+    assert.deepEqual(supplierFacts(base).map(([, value]) => value), ['Not yet', '2', '—']);
+    const withAdvance = supplierFacts({ ...base, advance: 500 });
+    assert.equal(withAdvance[0][0], 'Advance');
+    assert.match(withAdvance[0][1], /500/);
+  });
+});

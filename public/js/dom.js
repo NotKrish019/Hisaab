@@ -2,19 +2,29 @@
  * Tiny DOM helper. Text is always added as text nodes (never innerHTML),
  * so data from bills or the AI can never inject markup.
  */
+const isEmpty = (value) => value === undefined || value === null || value === false;
+
+/** Sets one attribute: `class`, an `on…` listener, the live `value`, or a plain attribute. */
+function applyAttribute(node, name, value) {
+  if (isEmpty(value)) return;
+  if (name === 'class') node.className = value;
+  else if (name.startsWith('on') && typeof value === 'function') node.addEventListener(name.slice(2).toLowerCase(), value);
+  else if (name === 'value') node.value = value;
+  else node.setAttribute(name, value === true ? '' : String(value));
+}
+
+/**
+ * Creates an element. Children may be nodes, text, arrays, or null/false (skipped).
+ * @param {string} tag
+ * @param {Record<string, any>} [attributes]
+ * @param {...any} children
+ * @returns {any}
+ */
 export function el(tag, attributes = {}, ...children) {
   const node = document.createElement(tag);
-  for (const [name, value] of Object.entries(attributes)) {
-    if (value === undefined || value === null || value === false) continue;
-    if (name === 'class') node.className = value;
-    else if (name.startsWith('on') && typeof value === 'function') {
-      node.addEventListener(name.slice(2).toLowerCase(), value);
-    } else if (name === 'value') node.value = value;
-    else node.setAttribute(name, value === true ? '' : String(value));
-  }
+  for (const [name, value] of Object.entries(attributes)) applyAttribute(node, name, value);
   for (const child of children.flat()) {
-    if (child === null || child === undefined || child === false) continue;
-    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+    if (!isEmpty(child)) node.append(child instanceof Node ? child : document.createTextNode(String(child)));
   }
   return node;
 }
