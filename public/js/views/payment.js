@@ -99,45 +99,63 @@ function splitRows(ledger, amount, onPickBill) {
 
 /* ---------- Finished: receipt + WhatsApp ---------- */
 
-function renderDone(view, ctx, { payment, ledgerBefore }) {
-  const plan = allocatePayment(ledgerBefore, payment.amount);
-  const contact = findSupplier(payment.supplierName);
+/** How it was paid, for the receipt: "UPI · PhonePe", "Cash". */
+function paidWith(payment) {
+  if (payment.mode !== 'upi') return MODE_OPTIONS[payment.mode].label;
+  return payment.upiApp && payment.upiApp !== 'any' ? `UPI · ${UPI_APP_NAMES[payment.upiApp]}` : 'UPI';
+}
+
+/** What the payment did to the account: bills cleared, what is still due, or the advance kept. */
+export function paymentOutcome(plan) {
+  if (plan.dueAfter <= 0) return `All bills cleared${plan.advance > 0 ? `, ${formatINR(plan.advance)} kept as advance` : ''}.`;
+  const cleared = plan.clearedCount ? `${plan.clearedCount} bill${plan.clearedCount === 1 ? '' : 's'} cleared. ` : '';
+  return `${cleared}${formatINR(plan.dueAfter)} still due.`;
+}
+
+function receipt(payment, plan) {
+  const reference = payment.reference ? ` · Ref ${payment.reference}` : '';
+  return el(
+    'section',
+    { class: 'receipt enter', 'aria-label': 'Payment receipt' },
+    stamp('paid'),
+    el('p', { class: 'receipt-amount' }, formatINR(payment.amount)),
+    el('p', { class: 'receipt-line' }, `to ${payment.supplierName}`),
+    el('p', { class: 'receipt-line muted' }, `${paidWith(payment)} · ${formatDate(payment.date)}${reference}`),
+    el('p', { class: 'receipt-result' }, paymentOutcome(plan)),
+  );
+}
+
+/** Send the payment message to the supplier on WhatsApp (their chat directly when linked). */
+function tellSupplierPanel(payment) {
+  const phone = findSupplier(payment.supplierName)?.phone ?? '';
   const key = supplierKey(payment.supplierName);
-  const how = payment.mode === 'upi' ? `UPI${payment.upiApp && payment.upiApp !== 'any' ? ` · ${UPI_APP_NAMES[payment.upiApp]}` : ''}` : MODE_OPTIONS[payment.mode].label;
-  const result = plan.dueAfter > 0
-    ? `${plan.clearedCount ? `${plan.clearedCount} bill${plan.clearedCount === 1 ? '' : 's'} cleared. ` : ''}${formatINR(plan.dueAfter)} still due.`
-    : `All bills cleared${plan.advance > 0 ? `, ${formatINR(plan.advance)} kept as advance` : ''}.`;
+  return el(
+    'section',
+    { class: 'panel stack enter', 'aria-labelledby': 'tell-heading' },
+    el('h2', { id: 'tell-heading' }, 'Tell the supplier'),
+    el(
+      'p',
+      { class: 'small muted' },
+      phone
+        ? `Opens your WhatsApp chat with ${formatMobile(phone)}, message ready to send.`
+        : 'WhatsApp will ask which contact to send it to. Link their number on the supplier page to skip this next time.',
+    ),
+    el('div', { class: 'whatsapp-cta' }, whatsappLink(payment, 'hi', `Send to ${payment.supplierName} on WhatsApp`, phone)),
+    el(
+      'div',
+      { class: 'row' },
+      el('a', { class: 'button', href: `#/supplier/${encodeURIComponent(key)}` }, 'Done'),
+      el('a', { class: 'button ghost', href: '#/pay' }, 'Pay someone else'),
+    ),
+  );
+}
+
+function renderDone(view, ctx, { payment, ledgerBefore }) {
   view.replaceChildren(
     el('p', { class: 'eyebrow' }, 'Jama · Payment'),
     el('h1', { tabindex: '-1', class: 'display' }, t('paySavedHeading')),
-    el(
-      'section',
-      { class: 'receipt enter', 'aria-label': 'Payment receipt' },
-      stamp('paid'),
-      el('p', { class: 'receipt-amount' }, formatINR(payment.amount)),
-      el('p', { class: 'receipt-line' }, `to ${payment.supplierName}`),
-      el('p', { class: 'receipt-line muted' }, `${how} · ${formatDate(payment.date)}${payment.reference ? ` · Ref ${payment.reference}` : ''}`),
-      el('p', { class: 'receipt-result' }, result),
-    ),
-    el(
-      'section',
-      { class: 'panel stack enter', 'aria-labelledby': 'tell-heading' },
-      el('h2', { id: 'tell-heading' }, 'Tell the supplier'),
-      el(
-        'p',
-        { class: 'small muted' },
-        contact?.phone
-          ? `Opens your WhatsApp chat with ${formatMobile(contact.phone)}, message ready to send.`
-          : 'WhatsApp will ask which contact to send it to. Link their number on the supplier page to skip this next time.',
-      ),
-      el('div', { class: 'whatsapp-cta' }, whatsappLink(payment, 'hi', `Send to ${payment.supplierName} on WhatsApp`, contact?.phone ?? '')),
-      el(
-        'div',
-        { class: 'row' },
-        el('a', { class: 'button', href: `#/supplier/${encodeURIComponent(key)}` }, 'Done'),
-        el('a', { class: 'button ghost', href: '#/pay' }, 'Pay someone else'),
-      ),
-    ),
+    receipt(payment, allocatePayment(ledgerBefore, payment.amount)),
+    tellSupplierPanel(payment),
   );
   view.querySelector('h1').focus();
   ctx.toast(`${formatINR(payment.amount)} to ${payment.supplierName} saved.`);

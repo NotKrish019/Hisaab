@@ -146,26 +146,36 @@ function showErrors(errorBox, ...content) {
 }
 
 /**
+ * What a saved bill teaches about the supplier's printed columns: their format, saved from a
+ * first bill, or corrections to a known format. `isNew` says which.
+ */
+function learnColumns(scannedLayout, record) {
+  if (!scannedLayout) return null;
+  const knownFormat = Object.keys(findSupplier(record.supplierName)?.layout?.columns ?? {}).length > 0;
+  if (!knownFormat) {
+    const format = learnFormat(scannedLayout, record.items);
+    return format && { ...format, isNew: true };
+  }
+  const learned = learnLayout(scannedLayout, record.items);
+  return learned && { ...learned, isNew: false };
+}
+
+function learnedSentence(learned, supplierName) {
+  if (!learned) return '';
+  return learned.isNew
+    ? `Saved the bill format of ${supplierName} (${learned.total} columns): their next bill will be read with it.`
+    : `Hisaab learned the bill layout of ${supplierName}: ${describeChanges(learned.changes)}.`;
+}
+
+/**
  * After a bill is saved, remembers what it taught: the supplier's phone, UPI and GSTIN, and their
- * printed column layout (saved from a first bill; refined from the shopkeeper's corrections later).
- * Returns a sentence for the confirmation toast, or ''.
+ * printed column layout. Returns a sentence for the confirmation toast, or ''.
  */
 function rememberSupplier({ initial, bill, record, number, scannedUpi }) {
-  const knownFormat = Object.keys(findSupplier(record.supplierName)?.layout?.columns ?? {}).length > 0;
-  const format = initial.layout && !knownFormat ? learnFormat(initial.layout, record.items) : null;
-  const learned = format ?? (initial.layout && knownFormat ? learnLayout(initial.layout, record.items) : null);
-  if (number || scannedUpi || bill.supplierGstin || learned) {
-    saveSupplier({
-      name: record.supplierName,
-      phone: number,
-      upi: scannedUpi,
-      gstin: bill.supplierGstin,
-      layout: learned ? { columns: learned.columns } : undefined,
-    });
-  }
-  if (format) return `Saved the bill format of ${record.supplierName} (${format.total} columns): their next bill will be read with it.`;
-  if (learned) return `Hisaab learned the bill layout of ${record.supplierName}: ${describeChanges(learned.changes)}.`;
-  return '';
+  const learned = learnColumns(initial.layout, record);
+  const details = { phone: number, upi: scannedUpi, gstin: bill.supplierGstin, layout: learned ? { columns: learned.columns } : undefined };
+  if (Object.values(details).some(Boolean)) saveSupplier({ name: record.supplierName, ...details });
+  return learnedSentence(learned, record.supplierName);
 }
 
 function supplierFieldset(fields, knownSuppliers) {
