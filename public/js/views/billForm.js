@@ -230,6 +230,58 @@ function supplierAccountFieldset(fields) {
   );
 }
 
+/** The bill as currently entered, cleaned the same way it will be saved. */
+function readBill(fields, items, bill) {
+  const value = (name) => fields[name].value;
+  return normalizeBill({
+    supplierName: value('supplierName'),
+    supplierGstin: bill.supplierGstin,
+    billNumber: value('billNumber'),
+    billDate: value('billDate'),
+    items: items.read(),
+    subtotal: value('subtotal'),
+    discount: value('discount'),
+    tax: value('tax'),
+    taxIncluded: fields.taxIncluded.checked,
+    roundOff: value('roundOff'),
+    total: value('total'),
+    previousBalance: value('previousBalance'),
+    outstanding: value('outstanding'),
+    confidence: bill.confidence,
+    notes: value('notes'),
+  });
+}
+
+/** "Items add up to ₹…" under the item rows, or nothing when no line has an amount. */
+export function itemsTotalText(items) {
+  const priced = items.filter((item) => item.amount !== null);
+  return priced.length ? `Items add up to ${formatINR(priced.reduce((sum, item) => sum + item.amount, 0))}` : '';
+}
+
+/**
+ * Why the bill cannot be saved yet: field errors, a bad WhatsApp number, or a duplicate the
+ * shopkeeper chose not to save. Returns the content to show, an empty list to stop quietly, or null.
+ */
+function blockingProblem(current, issues, phone) {
+  const errors = validateBill(current);
+  if (errors.length) return [el('p', {}, 'Please fix:'), errorList(errors)];
+  // eslint-disable-next-line no-alert -- native confirm is keyboard and screen-reader friendly.
+  if (issues.some((issue) => issue.type === 'duplicate') && !window.confirm('This bill looks like a duplicate. Save it anyway?')) return [];
+  if (phone.input.value.trim() && !phone.read()) {
+    return [el('p', {}, 'The WhatsApp number should be a 10-digit Indian mobile number, or left empty.')];
+  }
+  return null;
+}
+
+function formButtons(editing, onCancel) {
+  return el(
+    'div',
+    { class: 'row' },
+    el('button', { type: 'submit', class: 'button' }, editing ? t('saveChanges') : t('saveBill')),
+    onCancel ? el('button', { type: 'button', class: 'button secondary', onClick: onCancel }, t('cancel')) : null,
+  );
+}
+
 /**
  * The review/edit form for a bill. AI results land here first so the
  * shopkeeper always confirms what the AI read before anything is saved.
@@ -240,6 +292,7 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
   const editingId = typeof initial.id === 'string' && initial.id ? initial.id : '';
   const bill = normalizeBill(initial);
   const otherBills = () => (editingId ? getData().bills.filter((item) => item.id !== editingId) : getData().bills);
+  const checksFor = (current) => runChecks(current, otherBills(), getData().payments);
   const knownSuppliers = buildLedgers(getData().bills, getData().payments, getData().suppliers).map((ledger) => ledger.name);
   const mrpPricing = bill.items.some((item) => item.mrp !== undefined || item.discountPct !== undefined);
 
@@ -247,55 +300,31 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
   const itemsSum = el('p', { class: 'muted small', 'aria-live': 'polite' });
   const checksContainer = el('div', { 'aria-live': 'polite' });
   const errorBox = el('div', { class: 'error-list', role: 'alert', tabindex: '-1' });
-
-  const readForm = () =>
-    normalizeBill({
-      supplierName: fields.supplierName.value,
-      supplierGstin: bill.supplierGstin,
-      billNumber: fields.billNumber.value,
-      billDate: fields.billDate.value,
-      items: items.read(),
-      subtotal: fields.subtotal.value,
-      discount: fields.discount.value,
-      tax: fields.tax.value,
-      taxIncluded: fields.taxIncluded.checked,
-      roundOff: fields.roundOff.value,
-      total: fields.total.value,
-      previousBalance: fields.previousBalance.value,
-      outstanding: fields.outstanding.value,
-      confidence: bill.confidence,
-      notes: fields.notes.value,
-    });
-
   const refresh = () => {
-    const current = readForm();
-    const priced = current.items.filter((item) => item.amount !== null);
-    itemsSum.textContent = priced.length
-      ? `Items add up to ${formatINR(priced.reduce((sum, item) => sum + item.amount, 0))}`
-      : '';
-    checksContainer.replaceChildren(issueList(runChecks(current, otherBills(), getData().payments)));
+    const current = readBill(fields, items, bill);
+    itemsSum.textContent = itemsTotalText(current.items);
+    checksContainer.replaceChildren(issueList(checksFor(current)));
   };
   const items = createItemEditor(bill.items, mrpPricing, refresh);
 
   const submit = (event) => {
     event.preventDefault();
-    const current = readForm();
-    const errors = validateBill(current);
-    if (errors.length) return showErrors(errorBox, el('p', {}, 'Please fix:'), errorList(errors));
-    const issues = runChecks(current, otherBills(), getData().payments);
-    // eslint-disable-next-line no-alert -- native confirm is keyboard and screen-reader friendly.
-    if (issues.some((issue) => issue.type === 'duplicate') && !window.confirm('This bill looks like a duplicate. Save it anyway?')) return;
-    const number = fields.phone.read();
-    if (fields.phone.input.value.trim() && !number) {
-      return showErrors(errorBox, el('p', {}, 'The WhatsApp number should be a 10-digit Indian mobile number, or left empty.'));
+    const current = readBill(fields, items, bill);
+    const problem = blockingProblem(current, checksFor(current), fields.phone);
+    if (problem) {
+      if (problem.length) showErrors(errorBox, ...problem);
+      return;
     }
     const result = editingId ? updateBill(editingId, current) : addBill(current);
-    if (!result.ok) return showErrors(errorBox, errorList(result.errors));
-    const learned = rememberSupplier({ initial, bill, record: result.record, number, scannedUpi: fields.scannedUpi });
+    if (!result.ok) {
+      showErrors(errorBox, errorList(result.errors));
+      return;
+    }
+    const learned = rememberSupplier({ initial, bill, record: result.record, number: fields.phone.read(), scannedUpi: fields.scannedUpi });
     onSaved(result.record, result.persisted, { learned });
   };
 
-  const form = el(
+  container.replaceChildren(el(
     'form',
     { class: 'stack', novalidate: true, 'aria-label': 'Bill details', onInput: debounce(refresh, 300), onSubmit: submit },
     aiNoteFor(initial, bill),
@@ -305,15 +334,8 @@ export function renderBillForm(container, { initial = {}, onSaved, onCancel }) {
     supplierAccountFieldset(fields),
     el('section', { class: 'card', 'aria-labelledby': 'check-heading' }, el('h2', { id: 'check-heading' }, t('billCheckHeading')), checksContainer),
     errorBox,
-    el(
-      'div',
-      { class: 'row' },
-      el('button', { type: 'submit', class: 'button' }, editingId ? t('saveChanges') : t('saveBill')),
-      onCancel ? el('button', { type: 'button', class: 'button secondary', onClick: onCancel }, t('cancel')) : null,
-    ),
-  );
-
-  container.replaceChildren(form);
+    formButtons(editingId, onCancel),
+  ));
   refresh();
 }
 

@@ -135,3 +135,12 @@ describe('khata milan fields', () => {
     assert.equal('isOpening' in plain, false);
   });
 });
+
+describe('bill form items total', () => {
+  it('adds the priced lines and says nothing when none is priced', async () => {
+    const { itemsTotalText } = await import('../../public/js/views/billForm.js');
+    assert.equal(itemsTotalText([{ amount: 100 }, { amount: null }, { amount: 50.5 }]), 'Items add up to ₹150.5');
+    assert.equal(itemsTotalText([{ amount: null }]), '');
+    assert.equal(itemsTotalText([]), '');
+  });
+});

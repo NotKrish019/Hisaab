@@ -27,15 +27,18 @@ export function draftFrom(understood) {
   };
 }
 
+const PAYMENT_INTENTS = new Set(['record_payment', 'make_payment']);
+
+/** The parts of a reading that decide what happens: for payments, also how and when. */
+const meaningOf = (reading) => {
+  const core = [reading.intent, reading.supplier?.key, reading.amount, reading.newSupplier?.name ?? ''];
+  return PAYMENT_INTENTS.has(reading.intent) ? [...core, reading.mode, reading.date, reading.upiApp] : core;
+};
+
 /** True when two readings would produce the same payment or the same question. */
 export function sameMeaning(a, b) {
-  return (
-    a.intent === b.intent &&
-    a.supplier?.key === b.supplier?.key &&
-    a.amount === b.amount &&
-    (a.newSupplier?.name ?? '') === (b.newSupplier?.name ?? '') &&
-    (!['record_payment', 'make_payment'].includes(a.intent) || (a.mode === b.mode && a.date === b.date && a.upiApp === b.upiApp))
-  );
+  const [left, right] = [meaningOf(a), meaningOf(b)];
+  return left.length === right.length && left.every((part, i) => part === right[i]);
 }
 
 function checkBadge(message) {
