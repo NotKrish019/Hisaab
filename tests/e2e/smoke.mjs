@@ -102,12 +102,22 @@ async function main() {
     await assertNoAxeViolations(page, 'Voice add supplier card');
     await page.getByRole('button', { name: /Supplier jodo|Add supplier/ }).click();
     await page.getByText(/Priye Darshan/).first().waitFor();
+    // The follow-up opens a payment card for the new supplier; cancelling saves nothing.
+    await page.getByRole('button', { name: /Payment likho|Record a payment/ }).click();
+    const followUp = page.getByRole('form', { name: 'Confirm payment' });
+    await followUp.waitFor();
+    await followUp.getByRole('button', { name: 'Cancel' }).click();
+    await followUp.waitFor({ state: 'detached' });
 
     // 4. Voice/text command: record payment card
     await page.locator('#voice-input').fill('Glamour ko 10,000 UPI se diye');
     await page.getByRole('button', { name: 'Send' }).click();
     await page.getByRole('form', { name: 'Confirm payment' }).waitFor();
     await assertNoAxeViolations(page, 'Voice payment card');
+    await page.getByRole('button', { name: 'Save payment' }).click();
+    await page.locator('.bubble.is-saved', { hasText: 'Saved.' }).waitFor();
+    await page.locator('.bubble.is-saved .share-row a').waitFor();
+    await assertNoAxeViolations(page, 'Voice payment saved');
 
     // 5. Audit page
     await page.goto(`${baseUrl}/#/audit`, { waitUntil: 'networkidle' });
