@@ -115,6 +115,29 @@ const closerListenNote = (understood, text) => ({
       : `On a closer listen I heard: "${text}". Please double-check.`,
 });
 
+/** Reads a sentence against this shop's suppliers (and the supplier page it was said on). */
+const interpreterFor = (suppliers, currentSupplierKey) => (text) =>
+  understand(text, {
+    suppliers,
+    today: todayISO(),
+    currentSupplierKey: currentSupplierKey ?? (suppliers.some((s) => s.key === lastAddedKey) ? lastAddedKey : null),
+  });
+
+/**
+ * Second pass on a spoken message: the accurate model confirms the first reading or corrects it.
+ * A card the shopkeeper already saved, cancelled or edited is left alone, with a note instead.
+ */
+function applyAccurateReading(reply, understood, text, ledgers) {
+  if (sameMeaning(understood, reply.understood)) {
+    reply.checked = 'confirmed';
+  } else if (reply.status === 'saved' || reply.status === 'cancelled' || reply.edited) {
+    reply.checked = 'confirmed';
+    remember(closerListenNote(understood, text));
+  } else {
+    Object.assign(reply, { payNav: null }, buildReply(understood, ledgers), { understood, checked: 'corrected', edited: false });
+  }
+}
+
 /**
  * The conversation: understands what was typed or said, replies, and keeps the chat drawn.
  * `input` is cleared once a message is sent.
@@ -122,6 +145,7 @@ const closerListenNote = (understood, text) => ({
 function createConversation(ctx, { ledgers, suppliers, currentSupplierKey, input }) {
   const chat = el('ol', { class: 'chat', 'aria-label': 'Conversation' });
   const liveReply = el('p', { class: 'visually-hidden', 'aria-live': 'polite' });
+  const interpret = interpreterFor(suppliers, currentSupplierKey);
   const cardHooks = {
     remember,
     onSupplierSaved: (key) => {
@@ -135,19 +159,11 @@ function createConversation(ctx, { ledgers, suppliers, currentSupplierKey, input
     const latest = conversation.at(-1);
     if (latest?.role === 'assistant') liveReply.textContent = announcementFor(latest);
   };
-
   const openPayScreen = (reply) => {
-    if (reply.navigated) return;
+    if (!reply.payNav || reply.navigated) return;
     reply.navigated = true;
     ctx.navigate(reply.payNav);
   };
-
-  const interpret = (text) =>
-    understand(text, {
-      suppliers,
-      today: todayISO(),
-      currentSupplierKey: currentSupplierKey ?? (suppliers.some((s) => s.key === lastAddedKey) ? lastAddedKey : null),
-    });
 
   const handleText = (rawText, { checking = false } = {}) => {
     const text = rawText.trim();
@@ -170,23 +186,12 @@ function createConversation(ctx, { ledgers, suppliers, currentSupplierKey, input
   const reconcile = ({ user, reply }, accurateText) => {
     reply.checking = false;
     const text = accurateText.trim();
-    if (!text) {
-      drawChat();
-      if (reply.payNav) openPayScreen(reply);
-      return;
-    }
-    const understood = interpret(text);
-    user.text = text; // show the cleaner transcript either way
-    if (sameMeaning(understood, reply.understood)) {
-      reply.checked = 'confirmed';
-    } else if (reply.status === 'saved' || reply.status === 'cancelled' || reply.edited) {
-      reply.checked = 'confirmed';
-      remember(closerListenNote(understood, text));
-    } else {
-      Object.assign(reply, { payNav: null }, buildReply(understood, ledgers), { understood, checked: 'corrected', edited: false });
+    if (text) {
+      user.text = text; // show the cleaner transcript either way
+      applyAccurateReading(reply, interpret(text), text, ledgers);
     }
     drawChat();
-    if (reply.payNav) openPayScreen(reply);
+    openPayScreen(reply);
   };
 
   const chips = el(
@@ -205,16 +210,49 @@ function animateBars(bars, level) {
   });
 }
 
+/** Live captions: every few seconds the fast model transcribes what has been said so far into `input`. */
+function createLiveCaptions(input, sendForText) {
+  let recorder = null;
+  let timer = null;
+  let inFlight = false;
+  let lastSize = 0;
+  const caption = async () => {
+    if (inFlight || !recorder?.active || recorder.chunks.length < 2) return;
+    const snapshot = recorder.snapshot();
+    if (!snapshot.size || snapshot.size === lastSize) return;
+    lastSize = snapshot.size;
+    inFlight = true;
+    try {
+      const text = await sendForText(snapshot, 'fast');
+      if (recorder?.active && text) input.value = text;
+    } catch {
+      // live captions are best-effort; the final transcript still runs
+    } finally {
+      inFlight = false;
+    }
+  };
+  return {
+    start(active) {
+      recorder = active;
+      lastSize = 0;
+      timer = setInterval(caption, LIVE_CAPTION_MS);
+    },
+    stop: () => clearInterval(timer),
+    release() {
+      recorder = null;
+    },
+  };
+}
+
 /**
  * Dictation: records the voice, shows live captions in `input`, then asks for the accurate
  * transcript and hands it to the conversation.
  */
 function createDictation({ input, status, mic, composer, bars, hints, handleText, reconcile }) {
   let recorder = null;
-  let captionTimer = null;
-  let captionInFlight = false;
-  let lastCaptionedSize = 0;
   let finishing = false;
+  const sendForText = async (blob, quality) => (await transcribeAudio({ blob, mimeType: blob.type, hints, quality })).text ?? '';
+  const captions = createLiveCaptions(input, sendForText);
 
   const setRecordingUi = (recording) => {
     composer.classList.toggle('is-recording', recording);
@@ -222,56 +260,37 @@ function createDictation({ input, status, mic, composer, bars, hints, handleText
     mic.setAttribute('aria-label', recording ? 'Stop and use what I said' : 'Start speaking');
   };
 
-  const sendForText = async (blob, quality) => {
-    const result = await transcribeAudio({ blob, mimeType: blob.type, hints, quality });
-    return result.text ?? '';
-  };
-
-  const liveCaption = async () => {
-    if (captionInFlight || !recorder?.active || recorder.chunks.length < 2) return;
-    const snapshot = recorder.snapshot();
-    if (!snapshot.size || snapshot.size === lastCaptionedSize) return;
-    lastCaptionedSize = snapshot.size;
-    captionInFlight = true;
+  /** Uses the accurate transcript: to check the captioned message, or as the message itself. */
+  const settle = async (blob, pending) => {
     try {
-      const text = await sendForText(snapshot, 'fast');
-      if (recorder?.active && text) input.value = text;
-    } catch {
-      // live captions are best-effort; the final transcript still runs
-    } finally {
-      captionInFlight = false;
+      const careful = await sendForText(blob, 'accurate');
+      if (pending) reconcile(pending, careful);
+      else if (careful) {
+        status.textContent = '';
+        handleText(careful);
+      } else status.textContent = 'I didn’t hear anything. Try again a little closer to the phone.';
+    } catch (error) {
+      if (pending) reconcile(pending, '');
+      else status.textContent = error.message;
     }
   };
 
   const finish = async () => {
     if (!recorder || finishing) return;
     finishing = true;
-    clearInterval(captionTimer);
+    captions.stop();
     const blob = await recorder.stop();
     recorder = null;
+    captions.release();
     setRecordingUi(false);
     // Reuse live captions if already present; avoid uploading the same audio clip twice.
     const liveDraft = input.value.trim();
     const pending = liveDraft ? handleText(liveDraft, { checking: true }) : null;
     composer.classList.toggle('is-polishing', !pending);
     status.textContent = pending ? '' : 'Understanding…';
-    try {
-      const careful = await sendForText(blob, 'accurate');
-      if (pending) {
-        reconcile(pending, careful);
-      } else if (careful) {
-        status.textContent = '';
-        handleText(careful);
-      } else {
-        status.textContent = 'I didn’t hear anything. Try again a little closer to the phone.';
-      }
-    } catch (error) {
-      if (pending) reconcile(pending, '');
-      else status.textContent = error.message;
-    } finally {
-      composer.classList.remove('is-polishing');
-      finishing = false;
-    }
+    await settle(blob, pending);
+    composer.classList.remove('is-polishing');
+    finishing = false;
   };
 
   const begin = async () => {
@@ -284,10 +303,9 @@ function createDictation({ input, status, mic, composer, bars, hints, handleText
       return;
     }
     input.value = '';
-    lastCaptionedSize = 0;
     status.textContent = 'Listening… speak naturally, I’ll stop when you pause.';
     setRecordingUi(true);
-    captionTimer = setInterval(liveCaption, LIVE_CAPTION_MS);
+    captions.start(recorder);
   };
 
   return { isRecording: () => recorder !== null, finish, toggle: () => (recorder ? finish() : begin()) };
