@@ -1,70 +1,91 @@
-/** Shared visual pieces: the rupee-note hero, rubber stamps and the cheque. */
+/** Shared visual pieces: amount cards, status pills, the payment suggestion and WhatsApp links. */
 import { contactPickerSupported, formatMobile, normalizeMobile, pickContact, whatsappUrl } from '../contacts.js';
 import { el, field } from '../dom.js';
-import { amountInWords, formatDate, formatINR, todayISO } from '../format.js';
+import { formatDate, formatINR } from '../format.js';
 import { countUp } from '../motion.js';
 
-/** A serial number in the style printed on rupee notes, derived from the amount. */
-function serialFor(amount) {
-  return `7HB ${String(Math.round(amount * 7919) % 1_000_000).padStart(6, '0')}`;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** A small SVG element with attributes. */
+function svgNode(tag, attributes = {}, text = '') {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+  if (text) node.textContent = text;
+  return node;
 }
 
-/**
- * The hero amount, presented as a rupee note with guilloché, watermark and thread.
- * @param {{ label: string, amount: number, footer?: Node | string, morph?: string | null, issuer?: string }} options
- */
-export function rupeeNote({ label, amount, footer, morph = null, issuer = 'हिसाब · SUPPLIER LEDGER' }) {
-  const value = el('p', { class: 'note-amount' });
+/** The big number: counts up on first view, or arrives already counted when it flies in from the list. */
+function bigAmount(amount, morph, extraClass = '') {
+  const value = el('p', { class: `summary-amount ${extraClass}`.trim() });
   if (morph) {
-    // The amount flies in from the previous page, so it should arrive already counted.
     value.style.viewTransitionName = morph;
     value.textContent = formatINR(amount);
   } else {
-    countUp(value, amount, { duration: 1100 });
+    countUp(value, amount, { duration: 900 });
   }
+  return value;
+}
+
+/**
+ * The home page summary: what you owe in all, and a few numbers under it.
+ * @param {{ label: string, amount: number, stats?: Array<[string, string]>, footer?: string }} options
+ */
+export function summaryCard({ label, amount, stats = [], footer = '' }) {
   return el(
     'section',
-    { class: 'rupee-note', 'aria-label': `${label}: ${formatINR(amount)}` },
-    el('span', { class: 'note-thread', 'aria-hidden': 'true' }),
-    el('span', { class: 'note-watermark', 'aria-hidden': 'true' }, '₹'),
-    el(
-      'div',
-      { class: 'note-top', 'aria-hidden': 'true' },
-      el('span', { class: 'note-issuer' }, issuer),
-      el('span', { class: 'note-serial' }, serialFor(amount)),
-    ),
-    el('p', { class: 'note-label', 'aria-hidden': 'true' }, label),
-    value,
-    footer ? el('p', { class: 'note-footer' }, footer) : null,
+    { class: 'summary-card', 'aria-label': `${label}: ${formatINR(amount)}` },
+    el('p', { class: 'summary-label', 'aria-hidden': 'true' }, label),
+    bigAmount(amount, null, amount === 0 ? 'is-settled' : ''),
+    stats.length ? el('dl', { class: 'summary-stats' }, stats.map(([term, value]) => el('div', {}, el('dt', {}, term), el('dd', {}, value)))) : null,
+    footer ? el('p', { class: 'summary-footer' }, footer) : null,
+  );
+}
+
+/**
+ * One supplier's balance, in a plain card.
+ * @param {{ label: string, amount: number, morph?: string | null }} options
+ */
+export function amountCard({ label, amount, morph = null }) {
+  return el(
+    'section',
+    { class: `amount-card${amount > 0 ? '' : ' is-settled'}`, 'aria-label': `${label}: ${formatINR(amount)}` },
+    el('p', { class: 'summary-label', 'aria-hidden': 'true' }, label),
+    bigAmount(amount, morph),
   );
 }
 
 const STAMP_TEXT = { paid: 'Paid', partial: 'Part paid', unpaid: 'Due' };
 
-/** A rubber stamp. Colour is never the only signal: the word is always there. */
+/** A status pill. Colour is never the only signal: the word is always there. */
 export function stamp(status) {
   return el('span', { class: `stamp stamp-${status}` }, STAMP_TEXT[status]);
 }
 
-/** The weekly payment suggestion, drawn as a cheque made out to the supplier. */
-export function cheque({ payee, amount, note, href }) {
-  const figure = el('span', { class: 'cheque-figure' });
-  countUp(figure, amount, { duration: 800, format: (value) => `${formatINR(value)}/-` });
+/** The suggested payment: how much, to whom, and a button to record it. */
+export function suggestionCard({ payee, amount, note, href }) {
+  const figure = el('span', { class: 'suggestion-amount' });
+  countUp(figure, amount, { duration: 700 });
   return el(
     'div',
-    { class: 'cheque' },
-    el(
-      'div',
-      { class: 'cheque-top', 'aria-hidden': 'true' },
-      el('span', { class: 'cheque-bank' }, 'HISAAB BANK OF BAHI'),
-      el('span', { class: 'cheque-date' }, formatDate(todayISO())),
-    ),
-    el('p', { class: 'cheque-line' }, el('span', { class: 'cheque-key' }, 'Pay'), el('span', { class: 'cheque-payee' }, payee)),
-    el('p', { class: 'cheque-line cheque-words' }, amountInWords(amount)),
-    el('div', { class: 'cheque-amount-row' }, figure, el('a', { class: 'button gold', href }, 'Record this payment')),
-    el('p', { class: 'cheque-note' }, note),
-    el('span', { class: 'cheque-micr', 'aria-hidden': 'true' }, '000117  400002050  000042  31'),
+    { class: 'suggestion' },
+    el('p', { class: 'suggestion-to' }, `Pay ${payee}`),
+    figure,
+    el('p', { class: 'suggestion-note' }, note),
+    el('a', { class: 'button', href }, 'Record this payment'),
   );
+}
+
+/** A simple drawing of an open khata with a rupee coin, for empty pages. */
+export function emptyArt() {
+  const svg = svgNode('svg', { viewBox: '0 0 120 120', class: 'empty-art', 'aria-hidden': 'true' });
+  svg.append(
+    svgNode('rect', { class: 'art-book', x: 14, y: 26, width: 82, height: 70, rx: 10 }),
+    svgNode('rect', { class: 'art-page', x: 22, y: 32, width: 66, height: 58, rx: 6 }),
+    ...[46, 58, 70].map((y) => svgNode('line', { class: 'art-line', x1: 32, y1: y, x2: 76, y2: y })),
+    svgNode('circle', { class: 'art-coin', cx: 92, cy: 30, r: 17 }),
+    svgNode('text', { class: 'art-coin-text', x: 92, y: 37, 'text-anchor': 'middle' }, '₹'),
+  );
+  return svg;
 }
 
 const MODE_WORDS = {

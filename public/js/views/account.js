@@ -1,7 +1,10 @@
 import { billsCsv, itemsCsv, paymentsCsv } from '../csvExport.js';
 import { el } from '../dom.js';
 import { todayISO } from '../format.js';
-import { t } from '../i18n.js';
+import { LANGUAGES, getLang, t } from '../i18n.js';
+import { applyLanguage } from '../shell.js';
+import { getAutoSpeak, setAutoSpeak } from '../speech.js';
+import { getTextSize, getTheme, setTextSize, setTheme } from '../theme.js';
 import { clearData, getData } from '../store.js';
 
 /* eslint-disable no-alert -- native confirm dialogs are accessible and need no extra code. */
@@ -78,6 +81,64 @@ function deleteSection(ctx) {
   );
 }
 
+/** A row of buttons where exactly one is chosen. */
+function segmented(label, options, current, onPick) {
+  const group = el('div', { class: 'segmented', role: 'group', 'aria-label': label });
+  const pick = (chosen, value) => {
+    for (const button of buttons) button.setAttribute('aria-pressed', String(button === chosen));
+    onPick(value);
+  };
+  const buttons = options.map(({ value, text, attrs = {} }) => {
+    const button = el('button', { type: 'button', 'aria-pressed': String(value === current), ...attrs }, text);
+    button.addEventListener('click', () => pick(button, value));
+    return button;
+  });
+  group.append(...buttons);
+  return el('div', { class: 'setting' }, el('p', { class: 'setting-title', 'aria-hidden': 'true' }, label), group);
+}
+
+/** Language, light or dark, text size and spoken replies. */
+function appearanceSection(ctx) {
+  return el(
+    'section',
+    { class: 'panel', 'aria-labelledby': 'look-heading' },
+    el('h2', { id: 'look-heading' }, 'Language and display'),
+    el('p', { class: 'muted small' }, 'Choose how Hisaab looks and talks. You can also pull the lamp cord at the top to switch light and dark.'),
+    segmented(
+      'Language',
+      LANGUAGES.map((lang) => ({ value: lang.code, text: lang.name, attrs: { lang: lang.htmlLang, 'data-no-translate': '' } })),
+      getLang(),
+      (code) => {
+        if (code === getLang()) return;
+        applyLanguage(code);
+        ctx.refresh();
+      },
+    ),
+    segmented(
+      'Theme',
+      [{ value: 'light', text: 'Light' }, { value: 'dark', text: 'Dark' }],
+      getTheme(),
+      (theme) => setTheme(theme),
+    ),
+    segmented(
+      'Text size',
+      [
+        { value: 'md', text: 'A', attrs: { 'aria-label': 'Normal' } },
+        { value: 'lg', text: 'A', attrs: { 'data-size': 'lg', 'aria-label': 'Large' } },
+        { value: 'xl', text: 'A', attrs: { 'data-size': 'xl', 'aria-label': 'Extra large' } },
+      ],
+      getTextSize(),
+      (size) => setTextSize(size),
+    ),
+    segmented(
+      'Speak answers out loud',
+      [{ value: 'on', text: 'On' }, { value: 'off', text: 'Off' }],
+      getAutoSpeak() ? 'on' : 'off',
+      (value) => setAutoSpeak(value === 'on'),
+    ),
+  );
+}
+
 /** #/account: who is signed in, exports, privacy, sign out and account deletion. */
 export function renderAccount(view, ctx) {
   const account = ctx.account;
@@ -107,6 +168,7 @@ export function renderAccount(view, ctx) {
   view.replaceChildren(
     el('p', { class: 'eyebrow' }, t('accountEyebrow')),
     el('h1', { tabindex: '-1', class: 'display' }, t('accountHeading')),
+    appearanceSection(ctx),
     who,
     exportSection(ctx),
     el(

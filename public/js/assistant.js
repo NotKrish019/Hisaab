@@ -1,13 +1,15 @@
 /**
- * Turns an understood command into a reply, in the language it was asked in
- * (Hinglish for Hindi or Hinglish, English for English).
+ * Turns an understood command into a reply. The reply language follows replyLang():
+ * the app's Hindi or Hinglish mode, or in English mode the language that was spoken.
  */
 import { formatDate, formatINR } from './format.js';
+import { replyLang, say } from './i18n.js';
 import { buildSupplierLedger, supplierKey } from './ledger.js';
 
 const MODE_NAMES = {
   en: { cash: 'cash', upi: 'UPI', cheque: 'cheque', bank: 'bank transfer' },
-  hi: { cash: 'nakad', upi: 'UPI', cheque: 'cheque', bank: 'bank transfer' },
+  hn: { cash: 'nakad', upi: 'UPI', cheque: 'cheque', bank: 'bank transfer' },
+  hi: { cash: 'नकद', upi: 'UPI', cheque: 'चेक', bank: 'बैंक ट्रांसफ़र' },
 };
 
 const shortDate = (iso) => formatDate(iso).replace(/ \d{4}$/, '');
@@ -22,69 +24,97 @@ export function previewPayment({ bills, payments }, supplierName, amount, date) 
   return { before, after };
 }
 
+/**
+ * One line on what a payment does to the account, in `language` ('en', 'hn' or 'hi';
+ * the older 'hi'-means-Hinglish callers are mapped through replyLang by the caller).
+ */
 export function paymentSummary({ supplierName, amount, mode, date }, preview, language) {
+  const lang = MODE_NAMES[language] ? language : 'en';
   const when = shortDate(date);
-  const modeName = MODE_NAMES[language][mode] ?? mode;
+  const modeName = MODE_NAMES[lang][mode] ?? mode;
   const { after } = preview;
-  if (language === 'hi') {
-    const status = after.balanceDue > 0
-      ? `Iske baad ${formatINR(after.balanceDue)} baaki rahega${after.paidTill ? `, ${shortDate(after.paidTill)} tak ka hisaab saaf` : ''}.`
-      : `Saare bill clear${after.advance > 0 ? `, ${formatINR(after.advance)} advance mein` : ''}.`;
-    return `${supplierName} ko ${formatINR(amount)} ${modeName} se, ${when}. ${status}`;
+  const money = formatINR(amount);
+  if (after.balanceDue > 0) {
+    const due = formatINR(after.balanceDue);
+    const till = after.paidTill ? shortDate(after.paidTill) : '';
+    return say(
+      lang,
+      `${money} to ${supplierName} by ${modeName}, ${when}. ${due} will still be due${till ? ` (paid till ${till})` : ''}.`,
+      `${supplierName} ko ${money} ${modeName} se, ${when}. Iske baad ${due} baaki rahega${till ? `, ${till} tak ka hisaab saaf` : ''}.`,
+      `${supplierName} को ${money} ${modeName} से, ${when}। इसके बाद ${due} बाकी रहेगा${till ? `, ${till} तक का हिसाब साफ़` : ''}।`,
+    );
   }
-  const status = after.balanceDue > 0
-    ? `${formatINR(after.balanceDue)} will still be due${after.paidTill ? ` (paid till ${shortDate(after.paidTill)})` : ''}.`
-    : `All bills cleared${after.advance > 0 ? `, ${formatINR(after.advance)} kept as advance` : ''}.`;
-  return `${formatINR(amount)} to ${supplierName} by ${modeName}, ${when}. ${status}`;
+  const advance = after.advance > 0 ? formatINR(after.advance) : '';
+  return say(
+    lang,
+    `${money} to ${supplierName} by ${modeName}, ${when}. All bills cleared${advance ? `, ${advance} kept as advance` : ''}.`,
+    `${supplierName} ko ${money} ${modeName} se, ${when}. Saare bill clear${advance ? `, ${advance} advance mein` : ''}.`,
+    `${supplierName} को ${money} ${modeName} से, ${when}। सारे बिल चुक गए${advance ? `, ${advance} एडवांस में` : ''}।`,
+  );
 }
 
-const nothingDue = (hi) => (hi ? 'Kisi ka kuch baaki nahi hai.' : 'Nothing is due to anyone.');
+const nothingDue = (lang) => say(lang, 'Nothing is due to anyone.', 'Kisi ka kuch baaki nahi hai.', 'किसी का कुछ बाकी नहीं है।');
 const plural = (count) => (count === 1 ? '' : 's');
 
-function supplierDueAnswer({ hi, ledger }) {
+function supplierDueAnswer({ lang, ledger }) {
   if (!ledger) return null;
+  const { name } = ledger;
   if (ledger.balanceDue === 0) {
-    return hi ? `${ledger.name} ka kuch baaki nahi hai.` : `Nothing is due to ${ledger.name}.`;
+    return say(lang, `Nothing is due to ${name}.`, `${name} ka kuch baaki nahi hai.`, `${name} का कुछ बाकी नहीं है।`);
   }
-  return hi
-    ? `${ledger.name} ka ${formatINR(ledger.balanceDue)} baaki hai, ${ledger.unpaidCount} bill ka.${ledger.paidTill ? ` ${shortDate(ledger.paidTill)} tak ka hisaab saaf hai.` : ''}`
-    : `You owe ${ledger.name} ${formatINR(ledger.balanceDue)} across ${ledger.unpaidCount} bill${plural(ledger.unpaidCount)}.${ledger.paidTill ? ` Paid till ${shortDate(ledger.paidTill)}.` : ''}`;
+  const due = formatINR(ledger.balanceDue);
+  const count = ledger.unpaidCount;
+  const till = ledger.paidTill ? shortDate(ledger.paidTill) : '';
+  return say(
+    lang,
+    `You owe ${name} ${due} across ${count} bill${plural(count)}.${till ? ` Paid till ${till}.` : ''}`,
+    `${name} ka ${due} baaki hai, ${count} bill ka.${till ? ` ${till} tak ka hisaab saaf hai.` : ''}`,
+    `${name} का ${due} बाकी है, ${count} बिल का।${till ? ` ${till} तक का हिसाब साफ़ है।` : ''}`,
+  );
 }
 
-function paidTillAnswer({ hi, ledger }) {
+function paidTillAnswer({ lang, ledger }) {
   if (!ledger) return null;
-  if (hi) {
-    return ledger.paidTill
-      ? `${ledger.name} ka ${shortDate(ledger.paidTill)} tak ka paid hai.`
-      : `${ledger.name} ko abhi tak kuch nahi diya.`;
+  const { name } = ledger;
+  if (!ledger.paidTill) {
+    return say(lang, `Nothing has been paid to ${name} yet.`, `${name} ko abhi tak kuch nahi diya.`, `${name} को अभी तक कुछ नहीं दिया।`);
   }
-  return ledger.paidTill
-    ? `${ledger.name} is paid till ${shortDate(ledger.paidTill)}.`
-    : `Nothing has been paid to ${ledger.name} yet.`;
+  const till = shortDate(ledger.paidTill);
+  return say(lang, `${name} is paid till ${till}.`, `${name} ka ${till} tak ka paid hai.`, `${name} का ${till} तक का चुकता है।`);
 }
 
-function lastPaymentAnswer({ hi, ledger }) {
+function lastPaymentAnswer({ lang, ledger }) {
   if (!ledger) return null;
   const last = ledger.payments[0];
-  if (!last) return hi ? `${ledger.name} ko abhi tak koi payment nahi hua.` : `No payments to ${ledger.name} yet.`;
-  return hi
-    ? `Aakhri payment ${formatINR(last.amount)}, ${shortDate(last.date)} ko.`
-    : `The last payment was ${formatINR(last.amount)} on ${shortDate(last.date)}.`;
+  const { name } = ledger;
+  if (!last) return say(lang, `No payments to ${name} yet.`, `${name} ko abhi tak koi payment nahi hua.`, `${name} को अभी तक कोई भुगतान नहीं हुआ।`);
+  const money = formatINR(last.amount);
+  const when = shortDate(last.date);
+  return say(lang, `The last payment was ${money} on ${when}.`, `Aakhri payment ${money}, ${when} ko.`, `आखिरी भुगतान ${money}, ${when} को।`);
 }
 
-function totalDueAnswer({ hi, due, totalDue }) {
-  if (!due.length) return nothingDue(hi);
+function totalDueAnswer({ lang, due, totalDue }) {
+  if (!due.length) return nothingDue(lang);
   const top = due.slice(0, 3).map((item) => `${item.name} ${formatINR(item.balanceDue)}`).join(', ');
-  return hi
-    ? `Kul ${formatINR(totalDue)} dena hai, ${due.length} supplier ko: ${top}.`
-    : `You owe ${formatINR(totalDue)} to ${due.length} supplier${plural(due.length)}: ${top}.`;
+  const total = formatINR(totalDue);
+  return say(
+    lang,
+    `You owe ${total} to ${due.length} supplier${plural(due.length)}: ${top}.`,
+    `Kul ${total} dena hai, ${due.length} supplier ko: ${top}.`,
+    `कुल ${total} देना है, ${due.length} सप्लायर को: ${top}।`,
+  );
 }
 
-function topDueAnswer({ hi, due }) {
-  if (!due.length) return nothingDue(hi);
-  return hi
-    ? `Sabse zyada ${due[0].name} ka baaki hai: ${formatINR(due[0].balanceDue)}.`
-    : `You owe the most to ${due[0].name}: ${formatINR(due[0].balanceDue)}.`;
+function topDueAnswer({ lang, due }) {
+  if (!due.length) return nothingDue(lang);
+  const [first] = due;
+  const money = formatINR(first.balanceDue);
+  return say(
+    lang,
+    `You owe the most to ${first.name}: ${money}.`,
+    `Sabse zyada ${first.name} ka baaki hai: ${money}.`,
+    `सबसे ज़्यादा ${first.name} का बाकी है: ${money}।`,
+  );
 }
 
 const ANSWERS = {
@@ -98,18 +128,21 @@ const ANSWERS = {
 
 /** Answers a question intent from the ledgers. Returns plain text. */
 export function answer(understood, ledgers) {
-  const hi = understood.language === 'hi';
+  const lang = replyLang(understood.language);
   const ledger = understood.supplier ? ledgers.find((item) => item.key === understood.supplier.key) : null;
   const due = ledgers.filter((item) => item.balanceDue > 0);
   const totalDue = due.reduce((sum, item) => sum + item.balanceDue, 0);
-  const reply = ANSWERS[understood.intent]?.({ hi, ledger, due, totalDue });
+  const reply = ANSWERS[understood.intent]?.({ lang, ledger, due, totalDue });
   if (reply) return reply;
 
   if (understood.alternatives?.length) {
     const names = understood.alternatives.map((s) => s.name);
-    return hi ? `Kaunsa supplier? ${names.join(' ya ')}` : `Which supplier? ${names.join(' or ')}`;
+    return say(lang, `Which supplier? ${names.join(' or ')}`, `Kaunsa supplier? ${names.join(' ya ')}`, `कौन-सा सप्लायर? ${names.join(' या ')}`);
   }
-  return hi
-    ? 'Samajh nahi aaya. Aise boliye: "Glamour ko 10,000 UPI se diye" ya "Balaji ka kitna baaki hai?"'
-    : 'Sorry, I didn’t get that. Try: "Paid 10,000 to Glamour by UPI" or "How much do I owe Balaji?"';
+  return say(
+    lang,
+    'Sorry, I didn’t get that. Try: "Paid 10,000 to Glamour by UPI" or "How much do I owe Balaji?"',
+    'Samajh nahi aaya. Aise boliye: "Glamour ko 10,000 UPI se diye" ya "Balaji ka kitna baaki hai?"',
+    'समझ नहीं आया। ऐसे बोलिए: "ग्लैमर को 10,000 UPI से दिए" या "बालाजी का कितना बाकी है?"',
+  );
 }

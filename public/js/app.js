@@ -2,7 +2,10 @@ import { fetchStatus, setTokenProvider } from './api.js';
 import { COLLECTIONS, startSync, stopSync } from './cloud.js';
 import { el, svgIcon } from './dom.js';
 import { deleteAccountAndData, idToken, initFirebase, signOutEverywhereOnThisPhone, watchUser } from './firebase.js';
-import { syncShellLabels, t, toggleLang } from './i18n.js';
+import { syncShellLabels, t } from './i18n.js';
+import { initLanguagePicker, initVoiceTriggers } from './shell.js';
+import { initTheme } from './theme.js';
+import { installDialogTranslation, translateText, watchTranslations } from './translate.js';
 import { riseWords, transition } from './motion.js';
 import { forgetAccount, getPendingUpi, loadStore } from './store.js';
 import { renderAccount } from './views/account.js';
@@ -28,8 +31,8 @@ const routes = [
     titleKey: 'titleEditBill',
     render: (view, ctx, match) => renderEditBill(view, decodeURIComponent(match[1]), ctx),
   },
-  { pattern: /^\/account$/, tab: 'home', depth: 1, titleKey: 'titleAccount', render: (view, ctx) => renderAccount(view, ctx) },
-  { pattern: /^\/audit$/, tab: 'home', depth: 1, titleKey: 'titleAudit', render: (view, ctx) => renderAudit(view, ctx) },
+  { pattern: /^\/account$/, tab: 'account', depth: 1, titleKey: 'titleAccount', render: (view, ctx) => renderAccount(view, ctx) },
+  { pattern: /^\/audit$/, tab: 'audit', depth: 1, titleKey: 'titleAudit', render: (view, ctx) => renderAudit(view, ctx) },
   {
     pattern: /^\/pay$/,
     tab: 'pay',
@@ -97,8 +100,9 @@ function render({ keepFocus = false } = {}) {
     const heading = viewRoot.querySelector('h1');
     if (heading && !keepFocus) riseWords(heading);
     document.title = `${t(route.titleKey)} · Hisaab`;
+    afterRender();
 
-    for (const link of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.tab-bar a'))) {
+    for (const link of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.tab-bar a, .side-nav a'))) {
       if (link.dataset.route === route.tab) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
@@ -150,14 +154,12 @@ function showMessage(text) {
 }
 
 const accountButton = document.getElementById('account-button');
-const langToggle = document.getElementById('lang-toggle');
-if (langToggle) {
-  langToggle.addEventListener('click', () => {
-    toggleLang();
-    syncShellLabels();
-    render({ keepFocus: true });
-  });
-}
+
+initTheme();
+installDialogTranslation();
+watchTranslations(['#view', '#toast', '.app-header', '.tab-bar', '.sidebar', '#orb-layer', '#lang-dialog'].map((selector) => document.querySelector(selector)));
+initLanguagePicker(() => render({ keepFocus: true }));
+const afterRender = initVoiceTriggers({ navigate: (hash) => ctx.navigate(hash), toast: (message) => ctx.toast(message) });
 
 function showAccount(user) {
   const label = user.displayName || user.phoneNumber || user.email || 'Signed in';
@@ -167,7 +169,7 @@ function showAccount(user) {
       ? el('img', { src: user.photoURL, alt: '', referrerpolicy: 'no-referrer' })
       : el('span', { 'aria-hidden': 'true' }, initial),
   );
-  accountButton.setAttribute('aria-label', `Account and settings: ${label}`);
+  accountButton.setAttribute('aria-label', `${translateText('Account and settings')}: ${label}`);
   accountButton.title = label;
   accountButton.hidden = false;
   accountButton.onclick = () => ctx.navigate('#/account');
@@ -188,12 +190,12 @@ function showAccount(user) {
   };
 }
 
-/** Without sign-in, the same button opens settings (export, privacy, delete data). */
+/** Without sign-in, the same button opens settings (language, look, export, delete data). */
 function showSettingsButton() {
   accountButton.replaceChildren(
     svgIcon([
       'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
-      'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+      'M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z',
     ]),
   );
   accountButton.setAttribute('aria-label', 'Settings');
@@ -248,7 +250,7 @@ function showSignedOut() {
     history.replaceState(null, '', '/login');
   }
   document.body.classList.add('signed-out');
-  document.title = 'Sign in · Hisaab';
+  document.title = `${translateText('Sign in')} · Hisaab`;
   viewRoot.replaceChildren();
   renderLogin(viewRoot);
   viewRoot.querySelector('h1')?.focus({ preventScroll: true });

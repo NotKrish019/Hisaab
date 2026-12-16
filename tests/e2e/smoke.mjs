@@ -175,18 +175,32 @@ async function main() {
     await page.locator('h1', { hasText: 'Test Trader' }).waitFor();
     await page.getByText('Bill TT-42').waitFor();
 
-    // 10. Hindi UI toggle check + Axe audit
-    await page.locator('#lang-toggle').click();
+    // 10. Language picker: Hindi, then Hinglish, then back to English (with Axe audits)
+    const chooseLanguage = async (htmlLang) => {
+      await page.locator('#lang-button').click();
+      await page.locator(`#lang-dialog .lang-option[lang="${htmlLang}"]`).click();
+    };
+    await chooseLanguage('hi');
     assert.equal(await page.locator('html').getAttribute('lang'), 'hi');
     await page.locator('.tab-bar a[data-route="home"]').getByText('खाता').waitFor();
+    await page.locator('#view').getByText(/भुगतान/).first().waitFor();
     await assertNoAxeViolations(page, 'Supplier detail (Hindi UI)');
-    await page.locator('#lang-toggle').click();
+    await chooseLanguage('hi-Latn');
+    assert.equal(await page.locator('html').getAttribute('lang'), 'hi-Latn');
+    await page.locator('.tab-bar a[data-route="add"]').getByText('Bill scan').waitFor();
+    await assertNoAxeViolations(page, 'Supplier detail (Hinglish UI)');
+    await chooseLanguage('en');
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
 
     // 11. Account page
     await page.goto(`${baseUrl}/#/account`, { waitUntil: 'networkidle' });
-    await page.locator('h1', { hasText: 'Account' }).waitFor();
-    await assertNoAxeViolations(page, 'Account');
+    await page.locator('h1', { hasText: 'Settings' }).waitFor();
+    await assertNoAxeViolations(page, 'Settings');
+    await page.getByRole('button', { name: 'Dark', exact: true }).click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+    await assertNoAxeViolations(page, 'Settings (dark)');
+    await page.locator('#lamp').click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
 
     // 12. Static policy & login routes
     for (const route of ['/privacy.html', '/delete-account.html', '/login']) {

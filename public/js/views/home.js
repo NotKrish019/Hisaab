@@ -1,4 +1,4 @@
-import { el } from '../dom.js';
+import { el, svgIcon } from '../dom.js';
 import { formatDate, formatINR, todayISO } from '../format.js';
 import { t } from '../i18n.js';
 import { weekSummary } from '../messages.js';
@@ -6,7 +6,7 @@ import { buildLedgers } from '../ledger.js';
 import { initials, morphName, noteColour, stagger } from '../motion.js';
 import { buildSampleData } from '../sampleData.js';
 import { clearData, getData, parseData, replaceData } from '../store.js';
-import { rupeeNote } from './components.js';
+import { emptyArt, summaryCard } from './components.js';
 import { moneyFoundCard } from './audit.js';
 import { renderVoicePanel } from './voice.js';
 
@@ -41,14 +41,36 @@ function supplierRow(ledger, allKeys) {
   );
 }
 
-/** A red cloth bahi-khata with "शुभ लाभ", the traditional ledger cover. */
-function bahiBook() {
+/** "Good morning" and so on, by the clock on this phone. */
+function greeting() {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+const ICONS = {
+  scan: ['M4 8h3l2-3h6l2 3h3v11H4z', 'M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'],
+  pay: ['M7 5h10M7 9h10M7 5c5 0 5 8 0 8l7 7'],
+  voice: ['M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z', 'M5 11a7 7 0 0 0 14 0M12 18v3'],
+  audit: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M20 20l-4-4M8 11l2 2 4-4'],
+};
+
+/** Four big buttons for what a shopkeeper does most. */
+function quickActions() {
+  const icon = (name) => el('span', { class: 'quick-action-icon', 'aria-hidden': 'true' }, svgIcon(ICONS[name]));
+  const askByVoice = () => {
+    const mic = /** @type {HTMLButtonElement | null} */ (document.querySelector('.voice-panel .mic-button'));
+    if (mic && !mic.hidden) mic.click();
+    else document.getElementById('voice-input')?.focus();
+  };
   return el(
-    'div',
-    { class: 'bahi', 'aria-hidden': 'true' },
-    el('span', { class: 'bahi-string' }),
-    el('span', { class: 'bahi-title' }, 'शुभ लाभ'),
-    el('span', { class: 'bahi-sub' }, 'हिसाब'),
+    'nav',
+    { class: 'quick-actions', 'aria-label': 'Quick actions' },
+    el('a', { class: 'quick-action', href: '#/add' }, icon('scan'), t('navScan')),
+    el('a', { class: 'quick-action', href: '#/pay' }, icon('pay'), 'Record payment'),
+    el('button', { type: 'button', class: 'quick-action is-voice', onClick: askByVoice }, icon('voice'), 'Ask by voice'),
+    el('a', { class: 'quick-action', href: '#/audit' }, icon('audit'), 'Check bills'),
   );
 }
 
@@ -81,7 +103,7 @@ function emptyState(loadSample) {
   return el(
     'section',
     { class: 'empty-state', 'aria-labelledby': 'start-heading' },
-    bahiBook(),
+    emptyArt(),
     el('h2', { id: 'start-heading' }, t('homeEmptyTitle')),
     el('p', {}, t('homeEmptyDesc')),
     el(
@@ -105,20 +127,23 @@ function ledgerSection(ledgers) {
       'div',
       { class: 'ledger-head' },
       el('h2', { id: 'owe-heading' }, t('homeKhataHeading')),
-      el('span', { class: 'ledger-head-note' }, `${ledgers.length} suppliers`),
+      el('span', { class: 'ledger-head-note' }, `${ledgers.length} supplier${ledgers.length === 1 ? '' : 's'}`),
     ),
     el('ul', { class: 'ledger-list' }, rows),
   );
 }
 
-function khataOverview(bills, ledgers) {
+function overviewCard(bills, ledgers) {
   const week = weekSummary(bills, ledgers, todayISO());
-  const note = rupeeNote({
+  return summaryCard({
     label: t('homeYouOweTotal'),
     amount: week.totalDue,
-    footer: `${week.withDues} supplier${week.withDues === 1 ? '' : 's'} waiting · ${week.billsThisWeek} bills this week (${formatINR(week.spentThisWeek)})`,
+    stats: [
+      ['Suppliers waiting', String(week.withDues)],
+      ['Bills this week', String(week.billsThisWeek)],
+      ['Bought this week', formatINR(week.spentThisWeek)],
+    ],
   });
-  return [note, moneyFoundCard(), ledgerSection(ledgers)];
 }
 
 /** Backup, restore, sample data and delete-all. */
@@ -166,16 +191,20 @@ export function renderHome(view, ctx) {
     ctx.refresh();
   };
 
-  view.append(
-    el('p', { class: 'eyebrow' }, t('homeEyebrow')),
-    el('h1', { tabindex: '-1', class: 'display' }, ledgers.length ? t('homeHeadingDue') : t('homeHeadingEmpty')),
-  );
-  if (ledgers.length) {
-    const [note, found, list] = khataOverview(bills, ledgers);
-    // native append would print "null" for a missing card
-    view.append(...[note, found, renderVoicePanel(ctx), list].filter(Boolean));
-  } else {
-    view.append(emptyState(loadSample), renderVoicePanel(ctx));
+  const data = dataPanel(ctx, { hasData: Boolean(bills.length || payments.length), hasLedgers: Boolean(ledgers.length), loadSample });
+  view.append(el('p', { class: 'eyebrow greeting' }, greeting()), el('h1', { tabindex: '-1', class: 'display' }, ledgers.length ? t('homeHeadingDue') : t('homeHeadingEmpty')));
+  if (!ledgers.length) {
+    view.append(emptyState(loadSample), quickActions(), renderVoicePanel(ctx), data);
+    return;
   }
-  view.append(dataPanel(ctx, { hasData: Boolean(bills.length || payments.length), hasLedgers: Boolean(ledgers.length), loadSample }));
+  const found = moneyFoundCard();
+  found?.classList.add('is-priority');
+  const voice = renderVoicePanel(ctx);
+  voice.classList.add('is-priority');
+  // Phones: summary, actions, voice, then the list. Wide screens: the list on the left, voice beside it.
+  view.append(
+    overviewCard(bills, ledgers),
+    quickActions(),
+    el('div', { class: 'cols' }, el('div', { class: 'col-main' }, ledgerSection(ledgers)), el('div', { class: 'col-side' }, ...[voice, found, data].filter(Boolean))),
+  );
 }

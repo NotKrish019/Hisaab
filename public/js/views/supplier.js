@@ -9,7 +9,7 @@ import { t } from '../i18n.js';
 import { supplierFacts } from '../messages.js';
 import { MODE_LABELS } from '../validate.js';
 import { issueList } from './billForm.js';
-import { cheque, phoneField, rupeeNote, stamp, whatsappLink } from './components.js';
+import { amountCard, phoneField, stamp, suggestionCard, whatsappLink } from './components.js';
 import { khataMilanCard, layoutCard, priceWatchCard } from './audit.js';
 import { renderVoicePanel } from './voice.js';
 
@@ -33,7 +33,7 @@ function paymentHelper(ledger) {
     const bills = `${suggestion.billCount} bill${suggestion.billCount > 1 ? 's' : ''}`;
     const extra = suggestion.extraAmount > 0 ? ` ${formatINR(suggestion.extraAmount)} stays as advance.` : '';
     result.replaceChildren(
-      cheque({
+      suggestionCard({
         payee: ledger.name,
         amount: suggestion.suggestedAmount,
         note: `Clears ${bills} up to ${formatDate(suggestion.clearsTill)} (exact due ${formatINR(suggestion.dueAmount)}).${extra}`,
@@ -47,7 +47,7 @@ function paymentHelper(ledger) {
 
   return el(
     'section',
-    { class: 'panel stack enter', 'aria-labelledby': 'helper-heading' },
+    { class: 'panel stack enter is-priority', 'aria-labelledby': 'helper-heading' },
     el('p', { class: 'eyebrow' }, t('thisWeek')),
     el('h2', { id: 'helper-heading' }, t('whatToPay')),
     el('div', { class: 'grid-2' }, field({ label: 'Clear bills up to', control: upto }), field({ label: 'Round up to', control: roundTo })),
@@ -263,11 +263,10 @@ function supplierHeader(ledger, ledgers) {
       el('span', { class: `note-chip large ${noteColour(ledger.key, ledgers.map((item) => item.key))}`, 'aria-hidden': 'true' }, initials(ledger.name)),
       el('div', {}, el('p', { class: 'eyebrow' }, t('supplierEyebrow')), title),
     ),
-    rupeeNote({
+    amountCard({
       label: ledger.balanceDue > 0 ? t('youOwe') : t('allSettled'),
       amount: ledger.balanceDue,
       morph: morphName(ledger.key, 'amount'),
-      issuer: 'हिसाब · KHATA',
     }),
     el('dl', { class: 'facts' }, supplierFacts(ledger).map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value)))),
   ];
@@ -318,12 +317,14 @@ export function renderSupplier(view, key, ctx) {
     priceWatchCard(ledger.key),
     layoutCard(ledger.key, ctx),
   ];
+  // Phones read top to bottom; wide screens put the khata on the left and the tools beside it.
   view.append(
     ...supplierHeader(ledger, ledgers),
-    renderVoicePanel(ctx, { currentSupplierKey: ledger.key }),
-    ...cards.filter(Boolean), // native append would print "null"
-    contactPanel(ledger, ctx),
-    billsPage(ledger, data, ctx),
-    paymentsPage(ledger, ctx),
+    el(
+      'div',
+      { class: 'cols' },
+      el('div', { class: 'col-main stack' }, renderVoicePanel(ctx, { currentSupplierKey: ledger.key }), billsPage(ledger, data, ctx), paymentsPage(ledger, ctx)),
+      el('div', { class: 'col-side stack' }, ...cards.filter(Boolean), contactPanel(ledger, ctx)),
+    ),
   );
 }

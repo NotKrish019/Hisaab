@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { getLang, setLang, t, toggleLang } from '../../public/js/i18n.js';
+import { getLang, replyLang, say, setLang, t, toggleLang } from '../../public/js/i18n.js';
 
 describe('i18n UI toggle', () => {
   beforeEach(() => {
@@ -22,7 +22,28 @@ describe('i18n UI toggle', () => {
     assert.equal(t('navKhata'), 'खाता');
     assert.equal(t('editBill'), 'बिल सुधारें');
 
+    assert.equal(toggleLang(), 'hn');
+    assert.equal(t('youOwe'), 'Aapko dena hai');
+
     assert.equal(toggleLang(), 'en');
     assert.equal(t('navKhata'), 'Khata');
+  });
+
+  it('treats an unknown language as English and remembers the choice', () => {
+    assert.equal(setLang('fr'), 'en');
+    setLang('hn');
+    assert.equal(globalThis.localStorage.getItem('hisaab:lang:v1'), 'hn');
+  });
+
+  it('replies in the chosen script, or the spoken language in English mode', () => {
+    assert.equal(replyLang('hi'), 'hn');
+    assert.equal(replyLang('en'), 'en');
+    setLang('hi');
+    assert.equal(replyLang('en'), 'hi');
+    setLang('hn');
+    assert.equal(replyLang('en'), 'hn');
+    assert.equal(say('hi', 'a', 'b', 'c'), 'c');
+    assert.equal(say('hn', 'a', 'b', 'c'), 'b');
+    assert.equal(say('en', 'a', 'b', 'c'), 'a');
   });
 });

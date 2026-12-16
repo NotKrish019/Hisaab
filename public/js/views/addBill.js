@@ -73,6 +73,8 @@ function createScanner({ ctx, status, frame, formContainer }) {
       releasePreview();
       lastPreviewUrl = image.previewUrl;
       showScanPreview(frame, image.previewUrl);
+      // Wide screens: the photo sits beside the form so each line can be checked against it.
+      frame.closest('.add-grid')?.classList.add('has-photo');
       stopSteps = cycleText(status, SCAN_STEPS);
       const { suppliers, bills } = getData();
       const scanned = matchKnownSupplier(await extractBill({ ...image, profiles: profilesForScan(suppliers) }), suppliers);
@@ -111,15 +113,42 @@ function createViewfinder({ onShutter, onCancel }) {
   return { viewfinder, video, shutter };
 }
 
-/** A big "pick a photo" button used when the in-page camera is not available. */
-const photoPickerButton = (onClick) =>
-  el(
+/** A laptop or desktop with a mouse: offer upload and drag-and-drop instead of the camera. */
+const isDesk = () => window.matchMedia?.('(min-width: 1024px) and (pointer: fine)').matches ?? false;
+
+/** Lets a photo be dropped on `target` from the computer's files. */
+function acceptDroppedPhoto(target, onFile) {
+  const setDragging = (on) => target.classList.toggle('is-dragging', on);
+  target.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    setDragging(true);
+  });
+  target.addEventListener('dragleave', () => setDragging(false));
+  target.addEventListener('drop', (event) => {
+    event.preventDefault();
+    setDragging(false);
+    const file = [...(event.dataTransfer?.files ?? [])].find((item) => item.type.startsWith('image/'));
+    if (file) onFile(file);
+  });
+}
+
+/** A big "pick a photo" button used when the in-page camera is not available, or on a computer. */
+function photoPickerButton(onClick, onFile) {
+  const desk = isDesk();
+  const button = el(
     'button',
-    { type: 'button', class: 'camera-target', onClick },
+    { type: 'button', class: `camera-target${desk ? ' is-upload' : ''}`, onClick },
     el('span', { class: 'camera-icon', 'aria-hidden': 'true' }),
-    el('span', { class: 'camera-title' }, 'Choose the bill photo'),
-    el('span', { class: 'camera-hint' }, 'Take the photo in your camera app first, then pick it here. Printed bills read best.'),
+    el('span', { class: 'camera-title' }, desk ? 'Upload the bill photo' : 'Choose the bill photo'),
+    el(
+      'span',
+      { class: 'camera-hint' },
+      desk ? 'Drop a photo or scan of the bill here, or click to choose one. Printed bills read best.' : 'Take the photo in your camera app first, then pick it here. Printed bills read best.',
+    ),
   );
+  if (desk) acceptDroppedPhoto(button, onFile);
+  return button;
+}
 
 /** The hidden gallery picker; a chosen photo goes straight to the scanner. */
 function galleryPicker(scanner) {
@@ -158,7 +187,7 @@ function sourceChooser({ scanner, openCamera }) {
     galleryInput,
     openCamera
       ? el('button', { type: 'button', class: 'button ghost block', onClick: () => galleryInput.click() }, t('chooseGallery'))
-      : photoPickerButton(() => galleryInput.click()),
+      : photoPickerButton(() => galleryInput.click(), (file) => scanner.scanImage(() => prepareImage(file))),
     el('button', { type: 'button', class: 'button ghost block', onClick: () => scanner.showForm() }, t('orTypeItIn')),
   );
   return { chooser, cameraTrigger };
@@ -202,7 +231,7 @@ function createCameraControls({ status, frame, scanner }) {
   };
 
   const { viewfinder, video, shutter } = createViewfinder({ onShutter: takePhoto, onCancel: () => closeCamera({ restoreFocus: true }) });
-  const { chooser, cameraTrigger } = sourceChooser({ scanner, openCamera: inPageCameraSupported() ? openCamera : null });
+  const { chooser, cameraTrigger } = sourceChooser({ scanner, openCamera: inPageCameraSupported() && !isDesk() ? openCamera : null });
   return { chooser, viewfinder, stop: () => camera?.stop() };
 }
 
@@ -242,8 +271,7 @@ export function renderAddBill(view, ctx) {
   view.append(
     el('p', { class: 'eyebrow' }, t('addEyebrow')),
     el('h1', { tabindex: '-1', class: 'display' }, t('addHeading')),
-    photoCard,
-    formContainer,
+    el('div', { class: 'add-grid' }, photoCard, formContainer),
   );
   if (!ctx.aiEnabled) scanner.showForm();
 }

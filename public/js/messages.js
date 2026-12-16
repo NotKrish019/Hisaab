@@ -4,6 +4,7 @@
  */
 import { formatMobile } from './contacts.js';
 import { addDays, formatDate, formatINR } from './format.js';
+import { say } from './i18n.js';
 import { supplierKey } from './ledger.js';
 
 export function draftFrom(understood) {
@@ -29,29 +30,47 @@ export function sameMeaning(a, b) {
   return left.length === right.length && left.every((part, i) => part === right[i]);
 }
 
-/** The hint under the new-supplier card. */
-export function supplierHint({ badNumber, similarName, hasPhone }, hi) {
-  if (badNumber) return hi ? '10 digit ka mobile number daaliye.' : 'Enter a 10-digit mobile number.';
+/** Accepts the older boolean "Hindi speaker" flag as Hinglish. */
+const langOf = (lang) => (lang === true ? 'hn' : lang || 'en');
+
+/** The hint under the new-supplier card, in `lang` ('en', 'hn' or 'hi'). */
+export function supplierHint({ badNumber, similarName, hasPhone }, lang) {
+  const l = langOf(lang);
+  if (badNumber) return say(l, 'Enter a 10-digit mobile number.', '10 digit ka mobile number daaliye.', '10 अंकों का मोबाइल नंबर डालिए।');
   if (similarName) {
-    return hi
-      ? `Kya yeh ${similarName} hi hai? Wo pehle se khate mein hai.`
-      : `Is this ${similarName}? That supplier is already in the khata.`;
+    return say(
+      l,
+      `Is this ${similarName}? That supplier is already in the khata.`,
+      `Kya yeh ${similarName} hi hai? Wo pehle se khate mein hai.`,
+      `क्या यह ${similarName} ही है? वो पहले से खाते में है।`,
+    );
   }
   if (hasPhone) {
-    return hi
-      ? 'Har payment ke baad WhatsApp seedha isi number ki chat kholega.'
-      : 'After each payment, WhatsApp opens this supplier’s chat directly.';
+    return say(
+      l,
+      'After each payment, WhatsApp opens this supplier’s chat directly.',
+      'Har payment ke baad WhatsApp seedha isi number ki chat kholega.',
+      'हर भुगतान के बाद WhatsApp सीधे इसी नंबर की चैट खोलेगा।',
+    );
   }
-  return hi ? 'Number daal denge to WhatsApp seedha unki chat kholega.' : 'Add a number so WhatsApp opens their chat directly.';
+  return say(
+    l,
+    'Add a number so WhatsApp opens their chat directly.',
+    'Number daal denge to WhatsApp seedha unki chat kholega.',
+    'नंबर डाल देंगे तो WhatsApp सीधे उनकी चैट खोलेगा।',
+  );
 }
 
 /** The reply once a supplier is added, suggesting what to say next. */
-export function supplierSavedText(record, hi) {
+export function supplierSavedText(record, lang) {
   const number = record.phone ? ` (${formatMobile(record.phone)})` : '';
   const short = record.name.split(' ')[0];
-  return hi
-    ? `${record.name}${number} khate mein jud gaya. Kya abhi koi payment ya bill likhna hai? Aise bhi bol sakte hain: "${short} ko 5000 diye".`
-    : `${record.name}${number} is in the khata. Record a payment or a bill now? You can also say "Paid 5000 to ${short}".`;
+  return say(
+    langOf(lang),
+    `${record.name}${number} is in the khata. Record a payment or a bill now? You can also say "Paid 5000 to ${short}".`,
+    `${record.name}${number} khate mein jud gaya. Kya abhi koi payment ya bill likhna hai? Aise bhi bol sakte hain: "${short} ko 5000 diye".`,
+    `${record.name}${number} खाते में जुड़ गया। क्या अभी कोई भुगतान या बिल लिखना है? ऐसे भी बोल सकते हैं: "${short} को 5000 दिए"।`,
+  );
 }
 
 /** What the payment did to the account: bills cleared, what is still due, or the advance kept. */

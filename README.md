@@ -92,6 +92,10 @@ Hisaab decides what to do from the situation in front of it:
 | Prices creep up unnoticed | **Price watch**: rate rises from the same supplier, the same item cheaper from another supplier, and your margin on MRP items. A home-screen card adds it up: *"₹2,188 worth checking this month"*. |
 | Every supplier's bill software is different | **Saves each new supplier's bill format automatically** from their first bill, and **learns from corrections** ("N.R." was the net rate), so their next bill is read right, even when none of its headings are in the shared vocabulary. The format lives in the shop's own account. |
 | OCR slips on item names | **Learns the shop's catalogue**: scanned names snap to items already saved ("348" → "34B"), so accuracy improves with use. |
+| English menus are hard to read | **The whole app in English, हिन्दी or Hinglish**, chosen from the language button. Every screen, button, message and spoken reply changes with it. |
+| Small text, glare in the shop | **Calm, flat design** with three text sizes, and a **light and dark theme** switched by pulling the lamp cord at the top of the screen. |
+| Talking to a form feels odd | **A talking orb**: the voice button raises an orb that listens, shows what it heard, and says the answer out loud, pulsing as it speaks. |
+| A laptop at the counter | **Laptop layout**: a side menu, the khata and the voice panel side by side, and bills uploaded or dragged in with the photo shown next to the items. |
 
 ---
 
@@ -280,7 +284,7 @@ sequenceDiagram
   | ग्लैमर कॉस्मेटिक्स को दस हज़ार रुपये यूपीआई से दिए | `Glammer Cosmetics Co.Dars HR Rupel UPICEDIA` | `Glamour Cosmetics ko das hazaar rupaye UPI se diye.` |
   | बालाजी होज़री को पाँच हज़ार नकद दिए | `BALA Ji Hojri Kopan Chhajarna Kaddriye.` | `Balaji Hosiery ko paanch hazaar nakad diye.` |
 
-- **Understanding the command (on the phone, no AI service):** Devanagari transliteration with Hindi schwa deletion; Indian number words (*das hazaar*, *dhai hazaar* = 2,500, *sava do hazaar* = 2,250, *1.5 lakh*); payment modes and UPI apps (*UPI se, nakad, cheque, PhonePe, Paytm*); dates (*aaj, kal, parso, 5 tarikh*); and sound-alike matching of supplier names (*"Balaji Hojri"* → Shree Balaji Hosiery). Replies come back in the language they were asked in.
+- **Understanding the command (on the phone, no AI service):** Devanagari transliteration with Hindi schwa deletion; Indian number words (*das hazaar*, *dhai hazaar* = 2,500, *sava do hazaar* = 2,250, *1.5 lakh*); payment modes and UPI apps (*UPI se, nakad, cheque, PhonePe, Paytm*); dates (*aaj, kal, parso, 5 tarikh*); and sound-alike matching of supplier names (*"Balaji Hojri"* → Shree Balaji Hosiery). Replies come back in the language they were asked in, or always in हिन्दी or Hinglish when that is the app's language.
 - **Intents:** record a payment · open the pay screen · add a supplier · ask what is due (one supplier, this week, everyone).
 - **Measured:** 9 spoken test commands (Hindi, Hinglish, Indian English): the accurate pass got **9/9** fully right; the fast pass got 8/9.
 - **Safety:** nothing is saved from speech alone. The confirm card shows every field, and the double-check never overwrites anything the user has edited.

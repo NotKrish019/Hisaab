@@ -7,6 +7,7 @@ import { el, field, svgIcon } from '../dom.js';
 import { formatINR, todayISO } from '../format.js';
 import { prefetchSpeech, speak } from '../speech.js';
 import { addPayment, getData, saveSupplier, supplierPhone } from '../store.js';
+import { say } from '../i18n.js';
 import { MODE_LABELS, PAYMENT_MODES, cleanAmount } from '../validate.js';
 import { supplierHint, supplierSavedText } from '../messages.js';
 import { phoneField, whatsappLink } from './components.js';
@@ -83,7 +84,7 @@ function paymentFields(draft, ledgers) {
 
 /** What the payment would do, or what is still missing. */
 export function paymentDraftSummary(payment, language) {
-  if (!payment) return language === 'hi' ? 'Supplier aur amount chuniye.' : 'Choose the supplier and amount.';
+  if (!payment) return say(language, 'Choose the supplier and amount.', 'Supplier aur amount chuniye.', 'सप्लायर और रकम चुनिए।');
   return paymentSummary(payment, previewPayment(getData(), payment.supplierName, payment.amount, payment.date), language);
 }
 
@@ -131,19 +132,19 @@ function paymentCard(message, ctx, ledgers) {
     ctx.refresh();
   };
 
-  const hi = message.language === 'hi';
+  const lang = message.language;
   const form = draftCard({
     message,
     ctx,
     label: 'Confirm payment',
-    title: hi ? 'Payment likh doon?' : 'Record this payment?',
+    title: say(lang, 'Record this payment?', 'Payment likh doon?', 'भुगतान लिख दूं?'),
     fields: [
       el('div', { class: 'grid-2' }, field({ label: 'Supplier', control: fields.supplier }), field({ label: 'Amount (₹)', control: fields.amount })),
       el('div', { class: 'grid-2' }, field({ label: 'Paid by', control: fields.mode }), field({ label: 'Date', control: fields.date })),
     ],
     summary,
     save,
-    cancelText: hi ? 'Theek hai, payment nahi likha.' : 'Okay, nothing was saved.',
+    cancelText: say(lang, 'Okay, nothing was saved.', 'Theek hai, payment nahi likha.', 'ठीक है, भुगतान नहीं लिखा।'),
     onInput: refresh,
     onSubmit,
   });
@@ -155,7 +156,7 @@ function paymentCard(message, ctx, ledgers) {
 
 /** After a supplier is added: record a payment to them, or scan their bill. */
 function supplierFollowUp(message, ctx, remember) {
-  const hi = message.language === 'hi';
+  const lang = message.language;
   const recordPayment = () => {
     remember({
       role: 'assistant',
@@ -169,14 +170,14 @@ function supplierFollowUp(message, ctx, remember) {
   return el(
     'span',
     { class: 'follow-up row' },
-    el('button', { type: 'button', class: 'button small', onClick: recordPayment }, hi ? 'Payment likho' : 'Record a payment'),
-    el('a', { class: 'button ghost small', href: '#/add' }, hi ? 'Bill scan karo' : 'Scan a bill'),
+    el('button', { type: 'button', class: 'button small', onClick: recordPayment }, say(lang, 'Record a payment', 'Payment likho', 'भुगतान लिखें')),
+    el('a', { class: 'button ghost small', href: '#/add' }, say(lang, 'Scan a bill', 'Bill scan karo', 'बिल स्कैन करें')),
   );
 }
 
 /** Confirm card for "add a new supplier". Nothing is saved without a tap. */
 function supplierCard(message, ctx, { remember, onSupplierSaved }) {
-  const hi = message.language === 'hi';
+  const lang = message.language;
   if (isSettled(message)) return settledBubble(message, supplierFollowUp(message, ctx, remember));
 
   const name = el('input', { type: 'text', required: true, maxlength: '120', autocomplete: 'off', value: message.draft.name });
@@ -187,12 +188,12 @@ function supplierCard(message, ctx, { remember, onSupplierSaved }) {
     },
   });
   const summary = el('p', { class: 'draft-summary', 'aria-live': 'polite' });
-  const save = el('button', { type: 'submit', class: 'button small' }, hi ? 'Supplier jodo' : 'Add supplier');
+  const save = el('button', { type: 'submit', class: 'button small' }, say(lang, 'Add supplier', 'Supplier jodo', 'सप्लायर जोड़ें'));
   const refresh = () => {
     message.draft = { name: name.value, phone: phone.input.value };
     const badNumber = Boolean(phone.input.value.trim()) && !phone.read();
     save.disabled = !name.value.trim() || badNumber;
-    summary.textContent = supplierHint({ badNumber, similarName: message.similar?.name, hasPhone: Boolean(phone.read()) }, hi);
+    summary.textContent = supplierHint({ badNumber, similarName: message.similar?.name, hasPhone: Boolean(phone.read()) }, lang);
   };
   const onSubmit = (event) => {
     event.preventDefault();
@@ -203,8 +204,8 @@ function supplierCard(message, ctx, { remember, onSupplierSaved }) {
     }
     const { record } = result;
     onSupplierSaved(record.key);
-    Object.assign(message, { status: 'saved', savedKey: record.key, resultText: supplierSavedText(record, hi) });
-    ctx.toast(hi ? `${record.name} jud gaya.` : `${record.name} added.`);
+    Object.assign(message, { status: 'saved', savedKey: record.key, resultText: supplierSavedText(record, lang) });
+    ctx.toast(`${record.name} added.`);
     ctx.refresh();
   };
 
@@ -212,11 +213,11 @@ function supplierCard(message, ctx, { remember, onSupplierSaved }) {
     message,
     ctx,
     label: 'Confirm new supplier',
-    title: hi ? 'Naya supplier jod doon?' : 'Add this supplier?',
+    title: say(lang, 'Add this supplier?', 'Naya supplier jod doon?', 'नया सप्लायर जोड़ दूं?'),
     fields: [field({ label: 'Supplier name', control: name }), phone.wrap],
     summary,
     save,
-    cancelText: hi ? 'Theek hai, supplier nahi joda.' : 'Okay, no supplier was added.',
+    cancelText: say(lang, 'Okay, no supplier was added.', 'Theek hai, supplier nahi joda.', 'ठीक है, सप्लायर नहीं जोड़ा।'),
     onInput: refresh,
     onSubmit,
   });

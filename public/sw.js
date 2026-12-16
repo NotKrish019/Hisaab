@@ -1,12 +1,13 @@
 // Network-first service worker: always fresh when online, still opens offline.
-const CACHE = 'hisaab-v33';
+const CACHE = 'hisaab-v34';
 const SHELL = [
   '/', '/index.html', '/login', '/styles.css', '/icon.svg', '/manifest.webmanifest',
   '/js/app.js', '/js/api.js', '/js/assistant.js', '/js/audit.js', '/js/config.js', '/js/csvExport.js', '/js/i18n.js', '/js/layoutLearning.js', '/js/intent.js', '/js/recorder.js', '/js/speech.js', '/js/checks.js', '/js/camera.js', '/js/cloud.js', '/js/contacts.js', '/js/firebase.js', '/js/dom.js', '/js/format.js', '/js/image.js', '/js/itemMemory.js',
   '/js/ledger.js', '/js/messages.js', '/js/motion.js', '/js/sampleData.js', '/js/store.js', '/js/supplierMatch.js', '/js/validate.js',
-  '/img/guilloche.svg', '/img/thread.svg', '/img/icon-192.png', '/privacy.html', '/delete-account.html',
+  '/js/boot.js', '/js/translate.js', '/js/lang/catalog.js', '/js/theme.js', '/js/orb.js', '/js/shell.js',
+  '/img/icon-192.png', '/privacy.html', '/delete-account.html',
   '/js/views/account.js', '/js/views/addBill.js', '/js/views/audit.js', '/js/views/billForm.js', '/js/views/components.js', '/js/views/home.js',
-  '/js/views/login.js', '/js/views/payment.js', '/js/views/supplier.js', '/js/views/voice.js', '/js/views/voiceCards.js',
+  '/js/views/login.js', '/js/views/payment.js', '/js/views/supplier.js', '/js/views/voice.js', '/js/views/voiceCards.js', '/js/views/voiceOrb.js',
 ];
 
 self.addEventListener('install', (event) => {

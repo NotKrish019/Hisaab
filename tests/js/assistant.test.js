@@ -39,8 +39,13 @@ describe('payment preview', () => {
     assert.equal(preview.before.balanceDue, 9487);
     assert.equal(preview.after.balanceDue, 0);
     assert.equal(preview.after.advance, 513);
-    const text = paymentSummary({ supplierName: 'Glamour Cosmetics Distributors', amount: 10000, mode: 'upi', date: today }, preview, 'hi');
+    const text = paymentSummary({ supplierName: 'Glamour Cosmetics Distributors', amount: 10000, mode: 'upi', date: today }, preview, 'hn');
     assert.equal(text, 'Glamour Cosmetics Distributors ko ₹10,000 UPI se, 28 Nov. Saare bill clear, ₹513 advance mein.');
+  });
+  it('writes the same summary in Devanagari for Hindi mode', () => {
+    const preview = previewPayment(data, 'Glamour Cosmetics Distributors', 10000, today);
+    const text = paymentSummary({ supplierName: 'Glamour', amount: 10000, mode: 'cash', date: today }, preview, 'hi');
+    assert.equal(text, 'Glamour को ₹10,000 नकद से, 28 Nov। सारे बिल चुक गए, ₹513 एडवांस में।');
   });
   it('describes a part payment in English', () => {
     const preview = previewPayment(data, 'Glamour Cosmetics Distributors', 6000, today);
