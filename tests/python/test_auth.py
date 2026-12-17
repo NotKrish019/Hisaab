@@ -175,6 +175,22 @@ def test_firebase_settings_come_from_the_environment_and_reject_markup():
     assert settings.firebase_web_config is None  # incomplete config means no sign-in, not a broken one
 
 
+def test_vercel_preview_skips_sign_in_but_production_keeps_it():
+    firebase = {"FIREBASE_API_KEY": "AIza-ok_1", "FIREBASE_PROJECT_ID": "p1", "FIREBASE_APP_ID": "1:2:web:3"}
+    body = {"imageBase64": JPEG, "mimeType": "image/jpeg"}
+
+    preview = Settings.from_env({**firebase, "APP_ENV": "production", "VERCEL": "1", "VERCEL_ENV": "preview"})
+    assert preview.firebase_web_config is None
+    preview_client = TestClient(create_app(FakeReader(), preview))
+    assert preview_client.get("/api/status").json()["auth"] is None
+    assert preview_client.post("/api/bills/extract", json=body).status_code == 200
+
+    production = Settings.from_env({**firebase, "APP_ENV": "production", "VERCEL": "1", "VERCEL_ENV": "production"})
+    assert production.firebase_web_config is not None
+    assert production.allow_anonymous is False
+    assert TestClient(create_app(FakeReader(), production)).post("/api/bills/extract", json=body).status_code == 401
+
+
 def test_csp_allows_firebase_and_nothing_wider():
     csp = TestClient(create_app(None, Settings())).get("/").headers["content-security-policy"]
     assert "https://www.gstatic.com" in csp

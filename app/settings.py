@@ -49,6 +49,9 @@ class Settings:
 
     production: bool = False
     allow_anonymous: bool = False  # production refuses unauthenticated AI calls unless opted in
+    # Vercel preview deployments (one per branch) skip sign-in: Google sign-in only works on the
+    # domains listed in Firebase, and each preview has its own address. Production is unaffected.
+    preview: bool = False
     max_body_bytes: int = 7 * 1024 * 1024  # base64 of a 5 MB photo, plus JSON
     max_image_bytes: int = 5 * 1024 * 1024
     scans_per_minute: int = 12
@@ -83,6 +86,8 @@ class Settings:
     @property
     def firebase_web_config(self) -> dict | None:
         """The config the browser needs, or None when sign-in is not set up (local-only mode)."""
+        if self.preview:
+            return None
         if not (self.firebase_api_key and self.firebase_project_id and self.firebase_app_id):
             return None
         return {
@@ -97,9 +102,12 @@ class Settings:
     def from_env(cls, env: dict[str, str] | None = None) -> Settings:
         """Builds settings from the environment (or the given mapping, for tests)."""
         env = dict(os.environ if env is None else env)
+        preview = env.get("VERCEL_ENV", "") == "preview"
         return cls(
             production=env.get("APP_ENV", "").lower() == "production",
-            allow_anonymous=env.get("ALLOW_ANONYMOUS", "").lower() == "true",
+            # A preview has no sign-in, so scanning and voice must work without it there.
+            allow_anonymous=preview or env.get("ALLOW_ANONYMOUS", "").lower() == "true",
+            preview=preview,
             scans_per_minute=_int(env, "SCANS_PER_MINUTE", 12, 1, 1000),
             global_ai_requests_per_minute=_int(env, "GLOBAL_AI_REQUESTS_PER_MINUTE", 120, 0, 100_000),
             max_concurrent_scans=_int(env, "MAX_CONCURRENT_SCANS", 2, 1, 16),
